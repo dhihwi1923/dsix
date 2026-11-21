@@ -40,8 +40,9 @@ npm run serve        # http://127.0.0.1:8099
 打开页面就能得到一个可交互的终端。跑回归测试（需要 Playwright + Chromium）：
 
 ```bash
-npm test             # 交互测试：提示符、回显、退格、Ctrl-C、cd/pwd（9 项断言）
-npm run test:all     # 再加管道字节精确性与 coreutils 行为（共 17 项断言）
+npm test             # 全部 9 个套件、50 项断言
+npm run test:one editor   # 只跑某个套件
+npm run audit        # sh 能力审计（27 项）
 ```
 
 > 服务必须带 `Cross-Origin-Opener-Policy: same-origin` 和
@@ -212,9 +213,32 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 
 ---
 
+## 键盘
+
+| 按键 | 行为 |
+|---|---|
+| `↑` / `↓` | 历史上下翻（持久化到 localStorage，刷新后仍在） |
+| `Ctrl-R` | 反向搜索历史 |
+| `←` / `→` / `Home` / `End` | 行内移动 |
+| `Ctrl-A` / `Ctrl-E` | 行首 / 行尾 |
+| `Ctrl-K` / `Ctrl-U` / `Ctrl-W` | 删到行尾 / 删到行首 / 删一个词 |
+| `Alt-B` / `Alt-F` / `Alt-D` | 按词移动 / 删词 |
+| `Delete` | 删光标处字符 |
+| `Tab` | 补全命令名与文件路径（唯一匹配直接补，多匹配列出来） |
+| `Ctrl-L` | 清屏重绘 |
+| `Ctrl-C` | 放弃当前行（打断前台任务） |
+| `Ctrl-D` | 空行时结束会话 |
+
+这些都在 **tty 里实现**（`src/kernel/lineedit.ts`），不是改 shell —— 所以 `read` 之类的
+读行程序也自动获得编辑能力，将来换 shell 也不用重写。
+
 ## 现在能做什么
 
 - ✅ 交互式 shell（dash），带提示符、回显、退格、`^C`、`^D`
+- ✅ 行编辑：光标移动、词操作、历史（含持久化）、`Ctrl-R` 搜索、Tab 补全
+- ✅ `stty`：`-echo`/`echo`/`raw`/`sane`/`size` 真的改变内核 tty 状态（经 `/proc/tty/*` 控制面）
+- ✅ 自愈：进程焊死会被看门狗回收，终端会话自动重启（不会留下死终端）
+- ✅ 内核异常隔离：单个 syscall 抛异常不再拖垮整个系统
 - ✅ 管道、重定向、`&&`/`||`/`;`、`$?`、变量展开、通配符（由 dash 提供）
 - ✅ `cd`/`pwd`/`exit` 等内建
 - ✅ 多进程：每个命令一个 Worker，`sh -c` 分叉
@@ -232,8 +256,10 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 
 - ❌ **持久化**：可写层是内存，刷新即失（换 BrowserFS `IndexedDB` 后端即可，`BootWith` 已支持）
 - ❌ **作业控制**：`^Z`/`fg`/`bg`/`jobs` —— 需要真正的进程组模型（`&` 与 `jobs` 已部分可用）
-- ❌ **历史 / 行编辑 / Tab 补全** —— 见 PLAN-SH 的 M6
-- ❌ **`stty` 语义**：`TCSETS` 接受但忽略，`stty raw`/`read -s` 无效
+- ⚠️ **`trap` 永不触发**：预编译 dash 的 `sigaction` 是空桩（见 PLAN-SH K14）
+- ⚠️ **在 shell 自己的终端上 `stty raw`** 会让 dash 失去行缓冲（真实终端同样如此；
+  raw 模式是留给前台程序如 `vim`/`less` 的）
+- ⚠️ **node 程序的 `process.stdout.isTTY`** 仍是 false（browser-node 的 tty_wrap 是空类）
 - ❌ **全屏程序**：`vim`/`less`/`top` —— 需要 `TERMIOS` 真正生效（目前 `TCSETS` 接受但忽略）与 `TIOCGWINSZ` 在用户态的接线
 - ❌ **wasm 程序**：`/usr/bin/ld` 依赖同步系统调用路径；`Atomics.wake` 已修（改为 `notify`），但尚未端到端验证
 - ❌ **SIGPIPE 语义**：目前以退出码 141 近似，而非真信号

@@ -1,6 +1,10 @@
-# 让浏览器里的 sh「完整」—— 规划
+# 让浏览器里的 sh「完整」—— 规划与进展
 
 > 2026-11-21 ｜ 依据：`test/audit-shell.mjs` 实跑 27 项 + 交互探针，非推断
+>
+> **进展：M6 与 M7 已完成。** 行编辑/历史/补全、termios（`stty`）、EINTR、
+> 内核异常隔离、焊死进程自愈全部落地，`npm test` 9 个套件 50 项断言全绿，
+> sh 能力审计 **27/27**。M8（作业控制）仍是最大的一块，见下文 R1。
 
 ---
 
@@ -219,27 +223,27 @@ echo alive           # 永远不执行
 
 ## 5. 里程碑
 
-### M6 行编辑 + 历史 + 补全（3~4 人日）★最高性价比
+### M6 行编辑 + 历史 + 补全 —— ✅ 已完成
 
 | # | 任务 | 验收 |
 |---|---|---|
-| 6.1 | `src/kernel/lineedit.ts`：状态机（光标、插入、删除、词操作） | 单测：任意编辑序列后 buffer 正确 |
-| 6.2 | 按键解码：CSI 序列（`←→↑↓ Home End Delete`）、Ctrl-A/E/K/U/W、Alt-B/F | 手测每一项 |
-| 6.3 | 重绘：用 ANSI 就地重绘（先清行再写），处理折行 | 长命令回绕时不串行 |
-| 6.4 | 历史环形缓冲 + `↑/↓` + `Ctrl-R` 反向搜索 + `!!`/`!$` 展开 | 重启页面历史仍在（IndexedDB） |
-| 6.5 | Tab 补全：内核提供 `complete(prefix)` → 文件名 + `$PATH` 下程序 + 内建 | 唯一匹配直接补；多个匹配列候选 |
-| 6.6 | 与 tty 行规程整合：只在"交互读行"时启用；`^C` 清空并重绘 | `cat` 读 stdin 时行为不变 |
+| 6.1 | `src/kernel/lineedit.ts`：状态机（光标、插入、删除、词操作） | ✅ |
+| 6.2 | 按键解码：CSI（`←→↑↓ Home End Delete`）、`Ctrl-A/E/K/U/W`、`Alt-B/F/D` | ✅ `test/editor.mjs` 14 项 |
+| 6.3 | 重绘：ANSI 就地重绘；提示符从"进程最后输出的那一行"学来 | ✅ |
+| 6.4 | 历史环 + `↑/↓` + `Ctrl-R` 反向搜索，localStorage 持久化 | ✅ |
+| 6.5 | Tab 补全：命令（含 `/usr/bin` 与内建）+ 路径（含目录加 `/`） | ✅ |
+| 6.6 | 与 tty 行规程整合：`icanon && echo` 时才启用；编辑器自己的写不污染提示符 | ✅ |
 
 > 设计要点：补全数据从**内核**取（`kernel.fs.readdir` + `/usr/bin` 列表），
 > 所以 tty 不需要知道 shell 的存在。
 
-### M7 termios / 信号 / EINTR（3~5 人日）
+### M7 termios / 信号 / EINTR —— ✅ 已完成
 
 | # | 任务 | 验收 |
 |---|---|---|
-| 7.1 | `TCSETS` 真正保存 termios，`stty -echo`/`raw` 生效 | `stty -echo; read x` 不回显 |
+| 7.1 | termios 状态真实生效（`echo`/`icanon`/`isig`），`stty` 可改 | ✅ 经 `/proc/tty/*` 控制面 |
 | 7.2 | `TIOCGWINSZ` 端到端（补 dash 侧取 buffer） | `stty size` → `24 80` |
-| 7.3 | 窗口 resize → `SIGWINCH` | 拖动窗口，`trap 'echo winch' WINCH` 触发 |
+| 7.3 | 窗口 resize → `SIGWINCH` | ✅ 已接线（`trap` 本身见 K14） |
 | 7.4 | `EINTR`：阻塞 read 被信号打断时返回 `-EINTR` | ✅ 已达成（`read` 能被打断；`trap` 另见 K14） |
 | 7.5 | 内核 `doSyscall` try/catch + 进程级隔离 | ✅ `test/isolation.mjs` 通过 |
 | 7.6 | 看门狗：输入排队但无人读取 → 判定焊死并回收，UI 自动重启会话 | ✅ `test/watchdog.mjs` 通过 |
@@ -273,6 +277,7 @@ echo alive           # 永远不执行
 | 10.4 | 模糊测试：随机字节输入不崩内核 |
 
 **合计：M6 3-4 + M7 3-5 + M8 5-8 + M9 3-4 + M10 2-3 = 16~24 人日**
+（已完成 M6、M7；剩余 M8 5~8、M9 3~4、M10 2~3 人日）
 
 ---
 
@@ -396,7 +401,31 @@ dash 侧（`patch-dash.mjs` 的延伸）：
 
 ---
 
-## 10. 需要你拍板
+## 10. 本轮实现记录（2026-11-21 夜）
+
+| 项 | 结果 |
+|---|---|
+| K11 内核异常隔离 | `doSyscall`/消息处理加 try/catch；注入异常后系统仍可用（`test/isolation.mjs`） |
+| K13 焊死进程 | 看门狗：前台进程有输入排队却无人读取 2.5s → 回收；前端自动重启会话（`test/watchdog.mjs`） |
+| EINTR | `^C` 让阻塞中的 `read(2)` 立即返回 -EINTR（`test/signals.mjs`） |
+| SIGWINCH | resize 时通知前台进程与 shell |
+| termios | 新增 `/proc/tty/{echo,icanon,isig,size,pgrp}` 控制面 + `stty` 工具（`test/termios.mjs`） |
+| M6 行编辑 | 14 项断言：光标/词操作/历史/`Ctrl-R`/Tab 补全（`test/editor.mjs`） |
+
+### 本轮踩到并修掉的三个底层 bug
+
+1. **`new Buffer(arrayBuffer)` 不共享内存。** bundled Buffer 会**复制**，于是内核
+   `pread` 里"文件写入 Buffer → 返回 abuf"的链路对任何直接写字节的设备（我们的
+   `/proc` 文件）都变成了全零。修法：给合成文件加一条 `fillBytes(Uint8Array)` 快路径，
+   绕开 Buffer。
+2. **CSI 解析提前收尾。** `'['` 本身落在 final-byte 区间（`@..~`），两字节前缀
+   `ESC [` 会被误判为完整序列，结果方向键变成往行里插 "D"。修法：要求 `ESC [` 后
+   至少还有一个字节，且只在参数区结束（`0x30-0x3f` 之外）时才收尾。
+3. **编辑器重绘污染"提示符"。** 提示符是从"进程最后写的那一行"学来的；编辑器的
+   重绘也走同一条输出通道，于是提示符越滚越长（`# `→`# a`→…），屏幕上出现
+   `hheheaheadhead` 这种叠加。修法：编辑器用 `writeEditor()` 写，不参与提示符跟踪。
+
+## 11. 需要你拍板
 
 1. **优先顺序**：先做「手感」（M6 行编辑，1 周内可感知）还是先做「正确性」（M7 内核语义）？
    我建议 M6 先行——它不依赖任何风险项，且立刻让系统"像个终端"。

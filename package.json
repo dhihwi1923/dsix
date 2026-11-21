@@ -8,10 +8,11 @@
     "build": "node scripts/build.mjs",
     "serve": "node scripts/serve.mjs 8099",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs 8099",
-    "test": "node test/interactive.mjs",
-    "test:all": "node test/interactive.mjs && node test/pipes.mjs && node test/coreutils.mjs && node test/audit-shell.mjs",
+    "test": "node scripts/test-all.mjs",
+    "test:all": "node scripts/test-all.mjs",
     "demo": "node test/demo.mjs",
-    "audit": "node test/audit-shell.mjs"
+    "audit": "node test/audit-shell.mjs",
+    "test:one": "node scripts/test-all.mjs"
   },
   "dependencies": {
     "browserfs-browsix-tmp": "^0.5.15",

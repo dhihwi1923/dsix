@@ -18,6 +18,7 @@
 'use strict';
 
 import { IFile } from './types';
+import { LineEditor } from './lineedit';
 
 declare var Buffer: any;
 
@@ -97,6 +98,13 @@ export class Tty {
 
 	opts: TtyOptions;
 
+	// line editor, installed by the kernel for interactive input
+	editor: LineEditor = null;
+
+	// text since the last newline: the prompt the shell just printed
+	lastLineText: string = '';
+	private utf8Pending: Uint8Array = new Uint8Array(0);
+
 	/**
 	 * Foreground process group reported by TIOCGPGRP.  The dash build
 	 * we ship hardcodes getpgrp() to 42 (emscripten's PROCINFO), so
@@ -160,6 +168,18 @@ export class Tty {
 		this.writeBytes(new Uint8Array(utf8ToBytes(s)));
 	}
 
+	/**
+	 * Write for the line editor itself.  These bytes must not be
+	 * mistaken for shell output: the "prompt" the editor redraws is
+	 * whatever the process last printed, and the editor repaints to
+	 * the same line over and over.
+	 */
+	writeEditor(s: string): void {
+		if (!this.opts.onWrite)
+			return;
+		this.opts.onWrite(new Uint8Array(utf8ToBytes(s)));
+	}
+
 	writeBytes(data: Uint8Array): void {
 		if (dbgOn()) dbg('tty: write ' + JSON.stringify(utf8Decode(data).slice(0, 80)));
 		if (!this.opts.onWrite)
@@ -183,12 +203,60 @@ export class Tty {
 			out = new Uint8Array(buf);
 		}
 
+		this.trackScreenLine(out);
+
 		// copy: the caller's buffer may be a view into a larger
 		// ArrayBuffer that gets recycled
 		this.opts.onWrite(new Uint8Array(out));
 	}
 
+	/**
+	 * Remember what is on the current screen line, so the editor
+	 * knows which prompt to redraw behind.  Only newline-delimited
+	 * plain text matters here (escape sequences simply end up in the
+	 * string and are ignored when rendering).
+	 */
+	private trackScreenLine(bytes: Uint8Array): void {
+		let text = decodeUtf8(bytes, this);
+		let idx = text.lastIndexOf('\n');
+		if (idx >= 0) {
+			this.lastLineText = text.slice(idx + 1);
+		} else {
+			this.lastLineText += text;
+			// keep memory bounded if something streams without newlines
+			if (this.lastLineText.length > 4096)
+				this.lastLineText = this.lastLineText.slice(-4096);
+		}
+	}
+
 	// ---- input path: terminal -> process -----------------------
+
+	/** True when keystrokes should go through the line editor. */
+	editing(): boolean {
+		return !!this.editor && this.icanon && this.echo;
+	}
+
+	/** Install (or remove) the interactive line editor. */
+	setEditor(ed: LineEditor): void {
+		this.editor = ed;
+	}
+
+	/** The editor accepted a line: hand it to the reader. */
+	submitEditedLine(line: string): void {
+		let raw = asciiBytes(line);
+		this.queue.push(new Buffer(raw));
+		this.queuedBytes += raw.length;
+		// a newline terminates the line for the reader
+		this.queue.push(new Buffer([LF]));
+		this.queuedBytes += 1;
+		this.releaseReader();
+	}
+
+	/** The editor saw ^D on an empty line. */
+	submitEof(): void {
+		this.eofSeen = true;
+		this.releaseReader();
+	}
 
 	/** Feed raw bytes typed by the user. */
 	input(data: string | Uint8Array): void {
@@ -197,6 +265,14 @@ export class Tty {
 			bytes = utf8ToBytes(data);
 		else
 			bytes = Array.prototype.slice.call(data);
+
+		if (this.editing()) {
+			let text = '';
+			for (let i = 0; i < bytes.length; i++)
+				text += String.fromCharCode(bytes[i]);
+			this.editor.input(text);
+			return;
+		}
 
 		for (let i = 0; i < bytes.length; i++)
 			this.inputByte(bytes[i]);
@@ -491,4 +567,25 @@ function utf8BackspaceWidth(line: number[]): number {
 		n++;
 	}
 	return n;
+}
+
+/** UTF-8 decode with a per-tty carry buffer for split sequences. */
+function decodeUtf8(bytes: Uint8Array, tty: Tty): string {
+	if (typeof TextDecoder !== 'undefined') {
+		let dec = new TextDecoder('utf-8', { fatal: false });
+		// stateless per call is fine for our purposes; a split
+		// multibyte sequence is replaced rather than carried over
+		return dec.decode(bytes);
+	}
+	let out = '';
+	for (let i = 0; i < bytes.length; i++)
+		out += String.fromCharCode(bytes[i]);
+	return out;
+}
+
+function asciiBytes(s: string): number[] {
+	let out: number[] = [];
+	for (let i = 0; i < s.length; i++)
+		out.push(s.charCodeAt(i) & 0xff);
+	return out;
 }

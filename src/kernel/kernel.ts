@@ -10,6 +10,7 @@ import { Pipe, PipeFile, isPipe } from './pipe';
 import { SocketFile, isSocket } from './socket';
 import { DirFile, RegularFile, NullFile, resolve } from './file';
 import { ProcTtyFile, isProcTtyPath, writeProcStat } from './procfs';
+import { LineEditor } from './lineedit';
 import { Tty, TtyFile, TtyOptions, TCGETS, TCSETS, TCSETSW, TCSETSF,
 	TIOCGPGRP, TIOCSPGRP, TIOCGWINSZ, TIOCSWINSZ, FIONREAD,
 	TERMIOS_BYTES } from './tty';
@@ -1755,6 +1756,10 @@ export class Kernel implements IKernel {
 	// the shell process attached to the terminal, if any
 	ttyShellPid: number = 0;
 
+	// interactive line editor (history, completion, cursor)
+	editor: LineEditor = null;
+	private commandCache: string[] = null;
+
 	// --- liveness watchdog -------------------------------------
 	//
 	// An emterpreted process can wedge inside its own runtime (we
@@ -1776,6 +1781,24 @@ export class Kernel implements IKernel {
 			cols: 80,
 			onSignal: (sig: number) => { this.signalForeground(sig); },
 		});
+		this.editor = new LineEditor({
+			write: (s: string) => this.tty.writeEditor(s),
+			prompt: () => this.tty.lastLineText,
+			cols: () => this.tty.cols,
+			complete: (prefix: string) => this.completeWord(prefix),
+			submit: (line: string) => {
+				this.rememberCommand(line);
+				this.tty.submitEditedLine(line);
+			},
+			interrupt: () => {
+				// let the shell abandon the line and print a fresh prompt
+				if (this.ttyShellPid && this.ttyShellPid in this.tasks)
+					this.signalForeground(2 /* SIGINT */);
+				else
+					this.tty.submitEditedLine('');
+			},
+			eof: () => this.tty.submitEof(),
+		}, this.loadHistory());
 		this.syscallsCommon = new Syscalls(this);
 		this.syscalls = new AsyncSyscalls(this.syscallsCommon);
 		this.runQueues = [];
@@ -1872,6 +1895,106 @@ export class Kernel implements IKernel {
 			this.signal(targets[i], 28 /* SIGWINCH */, () => {});
 	}
 
+	// ---- readline-ish services ---------------------------------
+
+	private historyKey: string = 'browsix.history';
+
+	private loadHistory(): string[] {
+		try {
+			if (typeof localStorage === 'undefined')
+				return [];
+			let raw = localStorage.getItem(this.historyKey);
+			if (!raw)
+				return [];
+			let h = JSON.parse(raw);
+			return Array.isArray(h) ? h.slice(-200) : [];
+		} catch (e) {
+			return [];
+		}
+	}
+
+	private rememberCommand(line: string): void {
+		if (!line.trim())
+			return;
+		let h = this.editor.history;
+		if (h.length && h[h.length - 1] === line)
+			return;
+		this.editor.pushHistory(line);
+		try {
+			if (typeof localStorage !== 'undefined')
+				localStorage.setItem(this.historyKey, JSON.stringify(h));
+		} catch (e) { /* private mode, quota, ... */ }
+	}
+
+	/** Program names we can complete without touching the disk. */
+	private builtins: string[] = ['cd', 'pwd', 'exit', 'read', 'export', 'unset',
+		'trap', 'set', 'shift', 'eval', 'exec', 'source', '.', 'test', '['];
+
+	completeWord(prefix: string): Promise<string[]> {
+		return new Promise<string[]>((resolve) => {
+			let slash = prefix.lastIndexOf('/');
+			if (slash >= 0) {
+				let dir = prefix.slice(0, slash) || '/';
+				let base = prefix.slice(slash + 1);
+				this.kernelReaddir(dir, (names: string[]) => {
+					let out = names
+						.filter((n) => n.indexOf(base) === 0 && n.charAt(0) !== '.')
+						.map((n) => prefix.slice(0, slash + 1) + n + (this.isDir(dir, n) ? '/' : ''));
+					resolve(out.sort());
+				});
+				return;
+			}
+			// command position or a plain word: commands + files
+			this.commandNames((cmds: string[]) => {
+				this.kernelReaddir('.', (files: string[]) => {
+					let out: string[] = [];
+					for (let i = 0; i < cmds.length; i++)
+						if (cmds[i].indexOf(prefix) === 0) out.push(cmds[i] + ' ');
+					for (let i = 0; i < files.length; i++) {
+						let n = files[i];
+						if (n.charAt(0) === '.' && prefix.charAt(0) !== '.') continue;
+						if (n.indexOf(prefix) === 0) out.push(n + (this.isDir('.', n) ? '/' : ''));
+					}
+					resolve(out);
+				});
+			});
+		});
+	}
+
+	private dirCache: {[path: string]: string[]} = {};
+
+	private kernelReaddir(path: string, cb: (names: string[]) => void): void {
+		if (this.dirCache[path])
+			return cb(this.dirCache[path]);
+		this.fs.readdir(path, (err: any, names: string[]) => {
+			if (err || !names) {
+				cb([]);
+				return;
+			}
+			this.dirCache[path] = names;
+			cb(names);
+		});
+	}
+
+	private isDir(dir: string, name: string): boolean {
+		let p = dir === '/' ? '/' + name : dir + '/' + name;
+		let cache = this.dirCache['stat:' + p];
+		if (cache === undefined) {
+			// we cannot block here; assume not-a-dir on first sight
+			return false;
+		}
+		return cache === '1';
+	}
+
+	private commandNames(cb: (cmds: string[]) => void): void {
+		if (this.commandCache)
+			return cb(this.commandCache);
+		this.kernelReaddir('/usr/bin', (names: string[]) => {
+			this.commandCache = names.concat(this.builtins);
+			cb(this.commandCache);
+		});
+	}
+
 	/**
 	 * Deliver a signal to whichever process currently owns the
 	 * terminal, falling back to the shell.  '^C' goes through here.
@@ -1942,6 +2065,8 @@ export class Kernel implements IKernel {
 			1: new TtyFile(this.tty),
 			2: new TtyFile(this.tty),
 		};
+		this.tty.setEditor(this.editor);
+		this.editor.reset();
 		this.spawn(null, '/', parts[0], parts, env, null, (err: any, pid: number) => {
 			if (err) {
 				let code = -666;
@@ -1970,6 +2095,8 @@ export class Kernel implements IKernel {
 	system(cmd: string, onExit: ExitCallback, onStdout: OutputCallback, onStderr: OutputCallback): void {
 		let parts: string[] = parseCommand(cmd);
 		let env: string[] = defaultEnvironment();
+		this.tty.setEditor(this.editor);
+		this.editor.reset();
 		this.spawn(null, '/', parts[0], parts, env, null, (err: any, pid: number) => {
 			if (err) {
 				let code = -666;

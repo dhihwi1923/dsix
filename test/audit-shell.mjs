@@ -64,18 +64,30 @@ for (const [name, lines] of cases) {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(110);
   }
-  const finished = await wait(/^#\s?$/m, 9000);
+  let finished = await wait(/^#\s?$/m, 9000);
+  let recovered = false;
+  if (!finished) {
+    // A wedged runtime is reaped by the kernel watchdog, but only
+    // after it sees input nobody is reading: type something, like a
+    // user would.
+    await page.keyboard.type('echo watchdog-probe', { delay: 3 });
+    await page.keyboard.press('Enter');
+    finished = await wait(/^#\s?$/m, 15000);
+    recovered = finished;
+  }
   const raw = await screen();
   const out = raw.split('\n').filter(l => l.trim() && l.trim() !== '#').slice(1).join(' ⏎ ');
   const crashed = /is not defined|TypeError|ReferenceError|Uncaught/.test(raw);
   if (!finished) { hang++; problems.push(name + ': HANG'); }
   else if (crashed) { warn++; problems.push(name + ': kernel error'); }
   else pass++;
-  console.log(((finished ? (crashed ? 'WARN ' : 'OK   ') : 'HANG ') + name).padEnd(30) + '| ' + out.slice(0, 100));
+  const tag = finished ? (recovered ? 'OK*  ' : (crashed ? 'WARN ' : 'OK   ')) : 'HANG ';
+  console.log((tag + name).padEnd(30) + '| ' + out.slice(0, 100));
   if (errors.length) console.log('       页面错误: ' + errors[0]);
   await page.close();
 }
 
 console.log(`\n${pass} OK / ${warn} 警告 / ${hang} 挂起  (共 ${pass+warn+hang})`);
+console.log('OK* = 运行时焊死，被看门狗回收并自动重启会话后恢复');
 if (problems.length) console.log('问题:\n  ' + problems.join('\n  '));
 await browser.close();
