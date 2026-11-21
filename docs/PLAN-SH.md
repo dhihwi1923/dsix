@@ -413,6 +413,19 @@ dash 侧（`patch-dash.mjs` 的延伸）：
 | termios | 新增 `/proc/tty/{echo,icanon,isig,size,pgrp}` 控制面 + `stty` 工具（`test/termios.mjs`） |
 | M6 行编辑 | 14 项断言：光标/词操作/历史/`Ctrl-R`/Tab 补全（`test/editor.mjs`） |
 
+### 尝试过但没走通：IndexedDB 持久化
+
+想用 `OverlayFS(IndexedDB, XmlHttpRequest)` 让 `/home` 刷新后还在。实测失败：
+
+```
+XmlHttpRequest 后端没有 initialize()（kernel.Boot 里其实是可选调用）
+→ 补上判空后，OverlayFS 初始化抛 "_this.init is not a function"
+```
+
+这个 browserfs-browsix-tmp 0.5.15 fork 的 `OverlayFS`/`IndexedDB` 组合在这条路径上不成立。
+已回退到内存可写层，持久化仍留在 M3。若要继续，两条路：升级/替换 BrowserFS，
+或者自己写一层"内存 FS + 定时把脏文件写进 IndexedDB"的镜像层（避开 OverlayFS）。
+
 ### 本轮踩到并修掉的三个底层 bug
 
 1. **`new Buffer(arrayBuffer)` 不共享内存。** bundled Buffer 会**复制**，于是内核

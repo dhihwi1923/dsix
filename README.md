@@ -256,7 +256,8 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 
 ## 还不能做什么（下一步）
 
-- ❌ **持久化**：可写层是内存，刷新即失（换 BrowserFS `IndexedDB` 后端即可，`BootWith` 已支持）
+- ❌ **持久化**：可写层是内存，刷新即失。试过 `OverlayFS(IndexedDB, XHR)`，这个 browserfs fork
+  上初始化会抛 `_this.init is not a function`，已回退；改自写镜像层是下一步
 - ❌ **作业控制**：`^Z`/`fg`/`bg`/`jobs` —— 需要真正的进程组模型（`&` 与 `jobs` 已部分可用）
 - ⚠️ **`trap` 永不触发**：预编译 dash 的 `sigaction` 是空桩（见 PLAN-SH K14）
 - ⚠️ **在 shell 自己的终端上 `stty raw`** 会让 dash 失去行缓冲（真实终端同样如此；
