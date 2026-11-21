@@ -262,10 +262,11 @@ echo alive           # 永远不执行
 | 8.5 | `^Z` / `fg` / `bg` / `jobs` / `kill %n` / `%n` 全链路 | 交互脚本逐项通过 |
 | 8.6 | 退出时给后台任务发 `SIGHUP` | 关页面/退出 shell 无泄漏 worker |
 
-### M9 用户态补齐（3~4 人日）
+### M9 用户态补齐 —— 🟡 大部分完成
 
-`env tr date sleep seq which ps kill sed(精简) id whoami stty df du tee tail 修正`
-—— 全部 JS，写一个 `src/bin/` 下的公共库（`lib/args.js`、`lib/errno.js`、`lib/io.js`）。
+已完成：`env which date sleep seq tr tail(重写) id whoami ps kill stty`（`test/tools.mjs` 12 项）。
+`ps`/`kill` 需要内核提供视角，于是新增 `/proc/ps`（进程表快照）与 `/proc/kill`（写 "pid SIG"）。
+剩下：`sed`（精简）、`df`/`du`、`tee` 复核。
 
 ### M10 一致性与 CI（2~3 人日）
 

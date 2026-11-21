@@ -11,6 +11,7 @@ const suites = [
   ['isolation',   '内核异常隔离'],
   ['watchdog',    '焊死进程回收与会话恢复'],
   ['termios',     'termios：stty / 回显 / raw'],
+  ['tools',       '用户态工具：ps/kill/env/which/date/seq/tr/tail'],
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 

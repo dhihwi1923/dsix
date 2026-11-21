@@ -10,6 +10,7 @@ import { Pipe, PipeFile, isPipe } from './pipe';
 import { SocketFile, isSocket } from './socket';
 import { DirFile, RegularFile, NullFile, resolve } from './file';
 import { ProcTtyFile, isProcTtyPath, writeProcStat } from './procfs';
+import { ProcPsFile, ProcKillFile, isProcInfoPath } from './procinfo';
 import { LineEditor } from './lineedit';
 import { Tty, TtyFile, TtyOptions, TCGETS, TCSETS, TCSETSW, TCSETSF,
 	TIOCGPGRP, TIOCSPGRP, TIOCGWINSZ, TIOCSWINSZ, FIONREAD,
@@ -1380,6 +1381,18 @@ export class Syscalls {
 			return;
 		}
 
+		// /proc/ps and /proc/kill: the process table, for `ps`/`kill`
+		if (isProcInfoPath(fullpath)) {
+			if (fullpath === '/proc/ps') {
+				f = new ProcPsFile(() => this.kernel.processListing());
+			} else {
+				f = new ProcKillFile((text: string) => this.kernel.killByText(text));
+			}
+			let n = task.addFile(f);
+			cb(0, n);
+			return;
+		}
+
 		// /proc/tty/*: the terminal's control surface (see procfs.ts).
 		if (isProcTtyPath(fullpath)) {
 			f = new ProcTtyFile(this.kernel.tty, fullpath.slice('/proc/tty/'.length));
@@ -1545,7 +1558,7 @@ export class Syscalls {
 			cb(-constants.EBADF);
 			return;
 		}
-		if (file instanceof ProcTtyFile) {
+		if (file instanceof ProcTtyFile || file instanceof ProcPsFile || file instanceof ProcKillFile) {
 			writeProcStat(buf, file.byteLength());
 			cb(0);
 			return;
@@ -1589,6 +1602,11 @@ export class Syscalls {
 		// directly so that stat()-then-open() callers work
 		if (isProcTtyPath(fullpath)) {
 			writeProcStat(buf, new ProcTtyFile(this.kernel.tty, fullpath.slice('/proc/tty/'.length)).byteLength());
+			cb(0);
+			return;
+		}
+		if (isProcInfoPath(fullpath)) {
+			writeProcStat(buf, 4096);
 			cb(0);
 			return;
 		}
@@ -1893,6 +1911,41 @@ export class Kernel implements IKernel {
 			targets.push(this.ttyShellPid);
 		for (let i = 0; i < targets.length; i++)
 			this.signal(targets[i], 28 /* SIGWINCH */, () => {});
+	}
+
+	// ---- /proc/ps and /proc/kill -------------------------------
+
+	/** "pid ppid state args" lines, one per process. */
+	processListing(): string {
+		let out: string[] = [];
+		let pids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
+		pids.sort((a, b) => a - b);
+		for (let i = 0; i < pids.length; i++) {
+			let t = this.tasks[pids[i]];
+			if (!t)
+				continue;
+			let parent = t.parent ? t.parent.pid : 0;
+			out.push(t.pid + ' ' + parent + ' ' + taskStateName(t.state) + ' ' + taskCommandLine(t));
+		}
+		return out.join('\n') + (out.length ? '\n' : '');
+	}
+
+	/** Used by /proc/kill: "<pid> <signal>" (signal may be a number). */
+	killByText(text: string): boolean {
+		let parts = text.split(/\s+/);
+		if (parts.length < 2)
+			return false;
+		let pid = parseInt(parts[0], 10);
+		let sig = parseSignal(parts[1]);
+		if (isNaN(pid) || !sig || !(pid in this.tasks))
+			return false;
+		let task = this.tasks[pid];
+		if (sig === constants.SIGKILL || sig === 9) {
+			this.exit(task, -9);
+			return true;
+		}
+		this.signal(pid, sig, () => {});
+		return true;
 	}
 
 	// ---- readline-ish services ---------------------------------
@@ -3110,4 +3163,39 @@ if (typeof window !== 'undefined') {
 
 export function isTtyFile(f: any): f is TtyFile {
 	return f instanceof TtyFile;
+}
+
+function taskStateName(state: number): string {
+	switch (state) {
+		case TaskState.Starting: return 'starting';
+		case TaskState.Running: return 'running';
+		case TaskState.Interruptable: return 'waiting';
+		case TaskState.Zombie: return 'zombie';
+	}
+	return 'unknown';
+}
+
+function taskCommandLine(t: Task): string {
+	let args = t.args || [];
+	let out = '';
+	for (let i = 0; i < args.length; i++) {
+		if (i) out += ' ';
+		out += args[i].indexOf(' ') >= 0 ? JSON.stringify(args[i]) : args[i];
+	}
+	return out || t.exePath || '?';
+}
+
+const SIGNAL_NAMES: {[name: string]: number} = {
+	HUP: 1, INT: 2, QUIT: 3, ILL: 4, ABRT: 6, KILL: 9, USR1: 10, SEGV: 11,
+	USR2: 12, PIPE: 13, ALRM: 14, TERM: 15, STKFLT: 16, CHLD: 17, CONT: 18,
+	STOP: 19, TSTP: 20, TTIN: 21, TTOU: 22, URG: 23, XCPU: 24, XFSZ: 25,
+	WINCH: 28,
+};
+
+export function parseSignal(s: string): number {
+	let up = s.toUpperCase().replace(/^SIG/, '');
+	if (SIGNAL_NAMES[up] !== undefined)
+		return SIGNAL_NAMES[up];
+	let n = parseInt(s, 10);
+	return isNaN(n) ? 0 : n;
 }

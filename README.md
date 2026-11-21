@@ -40,7 +40,7 @@ npm run serve        # http://127.0.0.1:8099
 打开页面就能得到一个可交互的终端。跑回归测试（需要 Playwright + Chromium）：
 
 ```bash
-npm test             # 全部 9 个套件、50 项断言
+npm test             # 全部 10 个套件、63 项断言
 npm run test:one editor   # 只跑某个套件
 npm run audit        # sh 能力审计（27 项）
 ```
@@ -243,6 +243,8 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 - ✅ `cd`/`pwd`/`exit` 等内建
 - ✅ 多进程：每个命令一个 Worker，`sh -c` 分叉
 - ✅ coreutils：`ls cat cp rm mkdir rmdir echo grep head tail wc sort tee touch stat sha1sum xargs`
+- ✅ 进程工具：`ps`（内核进程表）、`kill`（经 `/proc/kill` 发信号）
+- ✅ 实用工具：`env which date sleep seq tr tail id whoami uname hostname clear help`
 - ✅ 大文件管道字节精确（561294 字节经 1 跳、2 跳管道后仍然一致）
 - ✅ 前台任务 `^C` 中断，退出码 127/130/141 正确
 
@@ -260,6 +262,8 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 - ⚠️ **在 shell 自己的终端上 `stty raw`** 会让 dash 失去行缓冲（真实终端同样如此；
   raw 模式是留给前台程序如 `vim`/`less` 的）
 - ⚠️ **node 程序的 `process.stdout.isTTY`** 仍是 false（browser-node 的 tty_wrap 是空类）
+- ⚠️ 内核通过**伪文件**暴露能力（`/proc/tty/*`、`/proc/ps`、`/proc/kill`），
+  而不是 ioctl(2) —— 因为预编译的 browser-node 里 ioctl/tty 都是空桩。这是有意的过渡 ABI。
 - ❌ **全屏程序**：`vim`/`less`/`top` —— 需要 `TERMIOS` 真正生效（目前 `TCSETS` 接受但忽略）与 `TIOCGWINSZ` 在用户态的接线
 - ❌ **wasm 程序**：`/usr/bin/ld` 依赖同步系统调用路径；`Atomics.wake` 已修（改为 `notify`），但尚未端到端验证
 - ❌ **SIGPIPE 语义**：目前以退出码 141 近似，而非真信号

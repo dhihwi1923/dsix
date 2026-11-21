@@ -1,0 +1,85 @@
+// New userland tools: ps, kill, env, which, date, sleep, seq, tr, tail.
+import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+await page.goto(process.argv[2] || 'http://127.0.0.1:8099/');
+await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
+
+const screen = () => page.evaluate(() => {
+  const b = window.__term.buffer.active; const L = [];
+  for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) L.push(l.translateToString(true)); }
+  while (L.length && !L[L.length - 1].trim()) L.pop();
+  return L.join('\n');
+});
+const wait = async (re, t = 15000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
+const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+async function settle() {
+  const before = await promptCount();
+  const s = Date.now();
+  while (Date.now() - s < 15000) { if (await promptCount() > before) return true; await page.waitForTimeout(120); }
+  return false;
+}
+let fails = 0;
+const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
+async function run(cmd, expect) {
+  await page.keyboard.type(cmd, { delay: 3 });
+  await page.keyboard.press('Enter');
+  const ok = expect ? await wait(expect) : await settle();
+  if (!ok) console.log('  screen tail:', JSON.stringify((await screen()).split('\n').slice(-4)));
+  return ok;
+}
+
+await wait(/^#\s?$/m, 20000);
+
+check(await run('ps', /PID\s+PPID\s+STAT/), 'ps 输出表头');
+check(/\/bin\/sh/.test(await screen()), 'ps 能看到 shell 进程');
+check(await run('env', /USER=browsix/m), 'env 打印环境变量');
+check(await run('which ls', /\/usr\/bin\/ls/), 'which 找到命令');
+check(await run('which no-such-cmd; echo "rc=$?"', /rc=1/), 'which 找不到时返回 1');
+check(await run('seq 3', /^1\n2\n3$/m), 'seq 3');
+check(await run('seq 2 2 6', /^2\n4\n6$/m), 'seq 2 2 6');
+check(await run('echo abc | tr a-z A-Z', /^ABC$/m), 'tr 大小写转换');
+check(await run('echo hello | tr -d l', /^heo$/m), 'tr -d 删除字符');
+check(await run('date', /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/m), 'date 输出 ISO 时间');
+check(await run('sleep 0.3; echo slept', /^slept$/m), 'sleep 可用');
+check(await run('printf "a\\nb\\nc\\n" > /tmp/t.txt; tail -2 /tmp/t.txt', /^b\nc$/m), 'tail -2');
+check(await run('id', /uid=1000/), 'id');
+check(await run('whoami', /^browsix$/m), 'whoami');
+// kill: a background sleep, then kill it through /proc/kill.
+// Type it directly: waiting for a prompt here races with the job
+// notification dash prints when the job finishes.
+await page.keyboard.type('sleep 30 &', { delay: 3 });
+await page.keyboard.press('Enter');
+let bgpid = 0;
+for (let i = 0; i < 40 && !bgpid; i++) {
+  bgpid = await page.evaluate(() => {
+    const k = window.kernel;
+    const pids = Object.keys(k.tasks).map(Number).filter(p => p !== k.ttyShellPid);
+    return pids.sort((a, b) => b - a)[0] || 0;
+  });
+  if (!bgpid) await page.waitForTimeout(150);
+}
+check(bgpid > 0, '后台 sleep 已启动（pid ' + bgpid + '）');
+if (bgpid) {
+  await page.keyboard.type('kill -9 ' + bgpid, { delay: 3 });
+  await page.keyboard.press('Enter');
+  let gone = false;
+  for (let i = 0; i < 40 && !gone; i++) {
+    gone = await page.evaluate((pid) => !(pid in window.kernel.tasks), bgpid);
+    if (!gone) await page.waitForTimeout(150);
+  }
+  check(gone, 'kill -9 通过 /proc/kill 终止进程');
+} else {
+  fails++;
+}
+await settle();
+
+check(await run('echo tools-ok', /^tools-ok$/m), '全部操作后 shell 仍正常');
+check(errors.length === 0, '无未捕获页面错误');
+
+await page.screenshot({ path: 'test/tools.png' });
+console.log(fails === 0 ? '\nALL PASS' : `\n${fails} failure(s)`);
+await browser.close();
+process.exit(fails === 0 && errors.length === 0 ? 0 : 1);
