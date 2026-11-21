@@ -1,0 +1,17 @@
+export declare const UV_EOF: number;
+export declare const UV_EAGAIN: number;
+export declare const UV_EMFILE: number;
+export declare const UV_ENFILE: number;
+export declare const UV_ENOENT: number;
+export declare const UV_IGNORE: number;
+export declare const UV_CREATE_PIPE: number;
+export declare const UV_INHERIT_FD: number;
+export declare const UV_INHERIT_STREAM: number;
+export declare const UV_READABLE_PIPE: number;
+export declare const UV_WRITABLE_PIPE: number;
+export declare const UV_PROCESS_SETUID: number;
+export declare const UV_PROCESS_SETGID: number;
+export declare const UV_PROCESS_WINDOWS_VERBATIM_ARGUMENTS: number;
+export declare const UV_PROCESS_DETACHED: number;
+export declare const UV_PROCESS_WINDOWS_HIDE: number;
+export declare function errname(arg: any): string;

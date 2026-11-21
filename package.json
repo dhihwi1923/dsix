@@ -1,0 +1,25 @@
+{
+  "name": "browsix-posix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A POSIX-like system with a real terminal, running entirely in the browser",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs 8099",
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs 8099",
+    "test": "node test/interactive.mjs",
+    "test:all": "node test/interactive.mjs && node test/pipes.mjs && node test/coreutils.mjs && node test/audit-shell.mjs",
+    "demo": "node test/demo.mjs",
+    "audit": "node test/audit-shell.mjs"
+  },
+  "dependencies": {
+    "browserfs-browsix-tmp": "^0.5.15",
+    "node-binary-marshal": "^0.4.2"
+  },
+  "devDependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,494 @@
+// Copyright 2026. TTY device for Browsix.
+//
+// A character device that bridges a Unix process's fd 0/1/2 to a
+// browser terminal (xterm.js).  It implements the same IFile
+// interface as PipeFile, but:
+//
+//   - read() blocks (queues the callback) until a full line is
+//     available when in canonical mode, so the shell can do a
+//     blocking read(2) like it would on a real tty
+//   - write() pushes bytes out to the attached terminal sink
+//   - input() is called by the UI when the user types
+//   - ioctl() answers TCGETS / TCSETS / TIOCGWINSZ so isatty(0)
+//     returns true and programs can query the window size
+//
+// The `Tty` class holds the shared state (input queue, line
+// discipline, window size); `TtyFile` is a per-fd view onto it.
+
+'use strict';
+
+import { IFile } from './types';
+
+declare var Buffer: any;
+
+// ioctl(2) request numbers we care about (x86-64 Linux + emscripten)
+export const TCGETS = 0x5401;       // 21505
+export const TCSETS = 0x5402;       // 21506
+export const TCSETSW = 0x5403;      // 21507
+export const TCSETSF = 0x5404;      // 21508
+export const TIOCGPGRP = 0x540f;    // 21519
+export const TIOCSPGRP = 0x5410;    // 21520
+export const TIOCGWINSZ = 0x5413;   // 21523
+export const TIOCSWINSZ = 0x5414;   // 21524
+export const FIONREAD = 0x541b;     // 21531
+
+// struct winsize is 4 int16s: rows, cols, xpixel, ypixel
+export const WINSIZE_BYTES = 8;
+// struct termios (x86-64) is 60 bytes: 4 flag words + line + 32 cc
+export const TERMIOS_BYTES = 60;
+
+const CTRL_C = 0x03;
+const CTRL_D = 0x04;
+const CTRL_Z = 0x1a;
+const CTRL_BACKSLASH = 0x1c;
+const BACKSPACE = 0x7f;
+const BACKSPACE_ALT = 0x08;
+const CR = 0x0d;
+const LF = 0x0a;
+
+declare var globalThis: any;
+
+function dbgOn(): boolean {
+	return !!(typeof globalThis !== 'undefined' && globalThis.__TTY_DEBUG);
+}
+
+function dbg(msg: string): void {
+	if (dbgOn())
+		console.log('[tty] ' + msg);
+}
+
+function utf8Decode(data: Uint8Array): string {
+	let out = '';
+	for (let i = 0; i < data.length; i++)
+		out += String.fromCharCode(data[i]);
+	return out;
+}
+
+export interface TtyOptions {
+	rows?: number;
+	cols?: number;
+	// called with bytes the processes have written; the UI should
+	// feed these to the terminal emulator
+	onWrite?: (data: Uint8Array) => void;
+	// called when the tty wants to signal a process (^C, ^\, ^Z)
+	onSignal?: (sig: number) => void;
+	// called when the user hits ^D at an empty line (EOF)
+	onEof?: (data: Uint8Array) => void;
+}
+
+export class Tty {
+	rows: number;
+	cols: number;
+
+	// bytes waiting to be consumed by read(2)
+	private queue: Buffer[] = [];
+	private queuedBytes: number = 0;
+	// a read(2) that is waiting for data.  We keep the request so a
+	// signal can complete it with EINTR instead of the buffer.
+	private readWaiter: { buf: Buffer, off: number, len: number,
+		cb: (err: any, len?: number) => void } | null = null;
+
+	// line discipline state
+	icanon: boolean = true;
+	echo: boolean = true;
+	isig: boolean = true;
+	private line: number[] = [];
+	private eofSeen: boolean = false;
+
+	opts: TtyOptions;
+
+	/**
+	 * Foreground process group reported by TIOCGPGRP.  The dash build
+	 * we ship hardcodes getpgrp() to 42 (emscripten's PROCINFO), so
+	 * the terminal must report the same value or dash believes it is
+	 * a background job and stops itself with SIGTTIN.
+	 */
+	pgrp: number = 42;
+
+	constructor(opts: TtyOptions = {}) {
+		this.rows = opts.rows || 24;
+		this.cols = opts.cols || 80;
+		this.opts = opts;
+	}
+
+	availableBytes(): number {
+		return this.queuedBytes;
+	}
+
+	hasPendingEof(): boolean {
+		return this.eofSeen;
+	}
+
+	/**
+	 * Push an empty line into the input queue without echoing it.
+	 *
+	 * Used when ^C arrives while the shell itself is reading: a real
+	 * shell aborts the line and redraws its prompt, which here means
+	 * handing it a blank command line.
+	 */
+	submitEmptyLine(): void {
+		this.line = [];
+		this.queue.push(new Buffer([LF]));
+		this.queuedBytes += 1;
+		this.releaseReader();
+	}
+
+	setSink(opts: TtyOptions): void {
+		if (opts.onWrite)
+			this.opts.onWrite = opts.onWrite;
+		if (opts.onSignal)
+			this.opts.onSignal = opts.onSignal;
+		if (opts.onEof)
+			this.opts.onEof = opts.onEof;
+		if (opts.rows)
+			this.rows = opts.rows;
+		if (opts.cols)
+			this.cols = opts.cols;
+	}
+
+	resize(cols: number, rows: number): void {
+		if (cols > 0)
+			this.cols = cols;
+		if (rows > 0)
+			this.rows = rows;
+	}
+
+	// ---- output path: process -> terminal ----------------------
+
+	/** Convenience for kernel-side messages (command not found, etc). */
+	writeString(s: string): void {
+		this.writeBytes(new Uint8Array(utf8ToBytes(s)));
+	}
+
+	writeBytes(data: Uint8Array): void {
+		if (dbgOn()) dbg('tty: write ' + JSON.stringify(utf8Decode(data).slice(0, 80)));
+		if (!this.opts.onWrite)
+			return;
+
+		// ONLCR: a real terminal driver turns "\n" into "\r\n" on
+		// output.  Programs (and their libc) assume that, so without
+		// this every line of output staircases across the screen.
+		let out = data;
+		let seenLf = false;
+		for (let i = 0; i < data.length; i++) {
+			if (data[i] === LF && (i === 0 || data[i-1] !== CR)) { seenLf = true; break; }
+		}
+		if (seenLf) {
+			let buf: number[] = [];
+			for (let i = 0; i < data.length; i++) {
+				if (data[i] === LF && (i === 0 || data[i-1] !== CR))
+					buf.push(CR);
+				buf.push(data[i]);
+			}
+			out = new Uint8Array(buf);
+		}
+
+		// copy: the caller's buffer may be a view into a larger
+		// ArrayBuffer that gets recycled
+		this.opts.onWrite(new Uint8Array(out));
+	}
+
+	// ---- input path: terminal -> process -----------------------
+
+	/** Feed raw bytes typed by the user. */
+	input(data: string | Uint8Array): void {
+		let bytes: number[];
+		if (typeof data === 'string')
+			bytes = utf8ToBytes(data);
+		else
+			bytes = Array.prototype.slice.call(data);
+
+		for (let i = 0; i < bytes.length; i++)
+			this.inputByte(bytes[i]);
+
+		this.releaseReader();
+	}
+
+	private inputByte(b: number): void {
+		// signal-generating characters are handled immediately
+		if (this.isig) {
+			if (b === CTRL_C) {
+				this.line = [];
+				this.echoBytes('\r\n^C\r\n');
+				if (this.opts.onSignal) this.opts.onSignal(2 /* SIGINT */);
+				return;
+			}
+			if (b === CTRL_Z) {
+				this.echoBytes('^Z\r\n');
+				if (this.opts.onSignal) this.opts.onSignal(20 /* SIGTSTP */);
+				return;
+			}
+			if (b === CTRL_BACKSLASH) {
+				this.echoBytes('^\\\r\n');
+				if (this.opts.onSignal) this.opts.onSignal(3 /* SIGQUIT */);
+				return;
+			}
+		}
+
+		if (b === CR || b === LF) {
+			// enter: terminate the line
+			this.echoBytes('\r\n');
+			this.line.push(LF);
+			this.commitLine();
+			return;
+		}
+
+		if (b === CTRL_D) {
+			// EOF: with a partial line, deliver what we have;
+			// on an empty line, deliver a zero-length read
+			if (this.line.length === 0) {
+				this.eofSeen = true;
+				if (this.opts.onEof) this.opts.onEof(new Uint8Array(0));
+			} else {
+				this.line.push(LF);
+				this.commitLine();
+			}
+			return;
+		}
+
+		if (b === BACKSPACE || b === BACKSPACE_ALT) {
+			if (this.line.length > 0) {
+				// don't let the erase eat a multibyte sequence
+				let n = utf8BackspaceWidth(this.line);
+				for (let k = 0; k < n; k++)
+					this.line.pop();
+				this.echoBytes('\b \b');
+			}
+			return;
+		}
+
+		// regular character
+		this.line.push(b);
+		if (this.icanon && this.echo) {
+			// echo immediately for responsiveness; the terminal
+			// emulator handles the actual rendering
+			let ch = String.fromCharCode(b);
+			this.echoBytes(ch);
+		} else if (!this.icanon) {
+			// raw mode: deliver immediately
+			this.queue.push(new Buffer([b]));
+			this.queuedBytes += 1;
+			this.releaseReader();
+		}
+	}
+
+	private commitLine(): void {
+		let b = new Buffer(this.line);
+		dbg('tty: line committed (' + b.length + ' bytes)');
+		this.line = [];
+		this.queue.push(b);
+		this.queuedBytes += b.length;
+		this.releaseReader();
+	}
+
+	private echoBytes(s: string): void {
+		if (!this.echo && s !== '\r\n')
+			return;
+		this.writeBytes(new Uint8Array(utf8ToBytes(s)));
+	}
+
+	// ---- IFile-facing operations ------------------------------
+
+	read(buf: Buffer, off: number, len: number, pos: number, cb: (err: any, len?: number) => void): void {
+		if (this.queuedBytes > 0 || this.eofSeen) {
+			this.deliverRead(buf, off, len, cb);
+			return;
+		}
+		if (this.readWaiter)
+			dbg('tty: WARNING overlapping read, dropping the old waiter');
+		this.readWaiter = { buf, off, len, cb };
+		dbg('tty: read pending (len ' + len + ')');
+	}
+
+	private deliverRead(buf: Buffer, off: number, len: number, cb: (err: any, len?: number) => void): void {
+		let n = this.drain(buf, off, len);
+		dbg('tty: read delivered ' + n + ' byte(s)');
+		cb(undefined, n);
+	}
+
+	/**
+	 * Interrupt a blocked read the way a signal does: the reader gets
+	 * -EINTR and the caller decides whether to retry.
+	 */
+	interruptReader(): boolean {
+		let w = this.readWaiter;
+		if (!w)
+			return false;
+		this.readWaiter = null;
+		this.line = [];
+		dbg('tty: read interrupted (EINTR)');
+		w.cb(-4 /* EINTR */);
+		return true;
+	}
+
+	private drain(buf: Buffer, off: number, len: number): number {
+		let written = 0;
+		while (this.queue.length > 0 && written < len) {
+			let src: Buffer = this.queue[0];
+			let want = Math.min(src.length, len - written);
+			if (want <= 0)
+				break;
+			src.copy(buf, off + written, 0, want);
+			written += want;
+			if (want === src.length)
+				this.queue.shift();
+			else
+				this.queue[0] = src.slice(want);
+		}
+		this.queuedBytes -= written;
+
+		// nothing buffered: a pending ^D means EOF (read returns 0)
+		if (written === 0 && this.eofSeen) {
+			this.eofSeen = false;
+			return 0;
+		}
+		return written;
+	}
+
+	private releaseReader(): void {
+		if (!this.readWaiter)
+			return;
+		// a wake-up with an empty queue would be seen by the reader
+		// as EOF -- only release when there are bytes to hand over
+		// (or a pending ^D, which *is* EOF)
+		if (this.queuedBytes === 0 && !this.eofSeen)
+			return;
+		let w = this.readWaiter;
+		this.readWaiter = null;
+		this.deliverRead(w.buf, w.off, w.len, w.cb);
+	}
+
+	hasInput(): boolean {
+		return this.queuedBytes > 0;
+	}
+
+	/** Fill a struct winsize (rows, cols, xpixel, ypixel). */
+	fillWinsize(view: DataView, off: number): void {
+		view.setUint16(off + 0, this.rows, true);
+		view.setUint16(off + 2, this.cols, true);
+		view.setUint16(off + 4, 0, true);
+		view.setUint16(off + 6, 0, true);
+	}
+
+	/** Fill a plausible struct termios. */
+	fillTermios(view: DataView, off: number): void {
+		for (let i = 0; i < TERMIOS_BYTES; i++)
+			view.setUint8(off + i, 0);
+		// c_iflag: ICRNL | IXON
+		view.setUint32(off + 0, 0x100 | 0x400, true);
+		// c_oflag: OPOST | ONLCR
+		view.setUint32(off + 4, 0x1 | 0x4, true);
+		// c_cflag: B38400 | CS8 | CREAD | HUPCL
+		view.setUint32(off + 8, 0x0f | 0x30 | 0x80 | 0x400, true);
+		// c_lflag: ISIG | ICANON | ECHO | ECHOE | ECHOK
+		let lflag = 0x1 | 0x2 | 0x8 | 0x10 | 0x20;
+		if (!this.isig) lflag &= ~0x1;
+		if (!this.icanon) lflag &= ~0x2;
+		if (!this.echo) lflag &= ~0x8;
+		view.setUint32(off + 12, lflag, true);
+		// c_cc: VINTR, VQUIT, VERASE, VKILL, VEOF
+		view.setUint8(off + 16 + 0, CTRL_C);
+		view.setUint8(off + 16 + 1, CTRL_BACKSLASH);
+		view.setUint8(off + 16 + 2, BACKSPACE);
+		view.setUint8(off + 16 + 3, 0x15); // ^U
+		view.setUint8(off + 16 + 4, CTRL_D);
+	}
+}
+
+/**
+ * A per-fd view of a Tty device.  All TtyFile instances that are
+ * handed out for the same device share one Tty, so that stdin and
+ * stdout refer to the same terminal.
+ */
+export class TtyFile implements IFile {
+	tty: Tty;
+	fd: number;
+
+	constructor(tty: Tty, fd: number = -1) {
+		this.tty = tty;
+		this.fd = fd;
+	}
+
+	write(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
+		let data: Uint8Array;
+		if (buf instanceof Uint8Array)
+			data = new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+		else
+			data = new Uint8Array(utf8ToBytes(String(buf)));
+		this.tty.writeBytes(data);
+		cb(undefined, data.length);
+	}
+
+	read(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
+		let off = 0;
+		this.tty.read(buf, off, buf.length, pos, cb);
+	}
+
+	stat(cb: (err: any, stats: any) => void): void {
+		// a character device: S_IFCHR | 0620, major 5, minor 0
+		cb(undefined, {
+			size: 0,
+			mode: 0o020620,
+			uid: 0,
+			gid: 5,
+			atime: new Date(),
+			mtime: new Date(),
+			ctime: new Date(),
+			isDirectory: () => false,
+			isFile: () => false,
+			isSymbolicLink: () => false,
+			isCharacterDevice: () => true,
+			isBlockDevice: () => false,
+			isFIFO: () => false,
+			isSocket: () => false,
+		});
+	}
+
+	llseek(offhi: number, offlo: number, whence: number, cb: (err: number, off: number) => void): void {
+		// ESPIPE: ttys are not seekable
+		cb(-29, 0);
+	}
+
+	readdir(cb: (err: any, files: string[]) => void): void {
+		cb(-20 /* ENOTDIR */, []);
+	}
+
+	ref(): void { /* the device outlives any single task */ }
+	unref(): void { }
+}
+
+// ---- helpers ------------------------------------------------
+
+function utf8ToBytes(s: string): number[] {
+	let out: number[] = [];
+	for (let i = 0; i < s.length; i++) {
+		let c = s.codePointAt(i);
+		if (c > 0xffff)
+			i++; // surrogate pair
+		if (c < 0x80) {
+			out.push(c);
+		} else if (c < 0x800) {
+			out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+		} else if (c < 0x10000) {
+			out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+		} else {
+			out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f),
+				0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+		}
+	}
+	return out;
+}
+
+/** How many bytes to erase for the last (possibly multibyte) char. */
+function utf8BackspaceWidth(line: number[]): number {
+	if (!line.length)
+		return 0;
+	let i = line.length - 1;
+	let n = 1;
+	// walk back over continuation bytes 10xxxxxx
+	while (i > 0 && (line[i] & 0xc0) === 0x80) {
+		i--;
+		n++;
+	}
+	return n;
+}

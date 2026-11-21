@@ -1,0 +1,12 @@
+import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+const b = await chromium.launch();
+const p = await b.newPage();
+p.on('console', m => { const t = m.text(); console.log('[c]', t.slice(0,300)); });
+await p.addInitScript(() => { window.__PROC_DEBUG = true; window.__STRACE = true; });
+await p.goto('http://127.0.0.1:8099/');
+await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
+await p.waitForTimeout(2000);
+await p.keyboard.type('cat /proc/tty/size', {delay:3});
+await p.keyboard.press('Enter');
+await p.waitForTimeout(2500);
+await b.close();

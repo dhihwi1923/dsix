@@ -1,0 +1,264 @@
+# browsix-posix — 浏览器里的 POSIX 终端
+
+一个跑在浏览器里的类 Unix 系统：**Browsix 内核** + **真终端（tty）** + **dash 交互 shell**。
+每个命令都是独立的 Web Worker 进程，管道、重定向、信号、文件系统都由内核调度。
+
+```
+# uname -a
+Browsix browsix 0.9.2 browser wasm32 posix
+# cd /usr/bin
+# pwd
+/usr/bin
+# ls | head -8
+cat
+clear
+cp
+curl
+echo
+exec
+false
+grep
+# echo piped | cat | cat
+piped
+# ps-not-there || echo "exit codes work: $?"
+/bin/sh: 6: ps-not-there: not found
+exit codes work: 127
+```
+
+![终端截图](test/demo.png)
+
+---
+
+## 快速开始
+
+```bash
+npm install          # 只为 esbuild / xterm
+npm run build        # 打包内核 + 组装根文件系统 + 生成 index.json → dist/
+npm run serve        # http://127.0.0.1:8099
+```
+
+打开页面就能得到一个可交互的终端。跑回归测试（需要 Playwright + Chromium）：
+
+```bash
+npm test             # 交互测试：提示符、回显、退格、Ctrl-C、cd/pwd（9 项断言）
+npm run test:all     # 再加管道字节精确性与 coreutils 行为（共 17 项断言）
+```
+
+> 服务必须带 `Cross-Origin-Opener-Policy: same-origin` 和
+> `Cross-Origin-Embedder-Policy: require-corp`（`scripts/serve.mjs` 已设置），
+> 否则 `SharedArrayBuffer` 不可用，同步系统调用路径会失效。
+
+---
+
+## 这是纯前端项目吗？
+
+**运行时是。构建期不是，托管有要求。** 实测一次完整会话（启动 + `ls /usr/bin | wc -l`）
+只产生 16 个请求，全部是同源静态资源，没有任何 API 调用：
+
+```
+/                     index.html
+/vendor/xterm.css     4 个前端静态文件
+/vendor/xterm.js
+/vendor/addon-fit.js
+/terminal.js
+/fs/boot/kernel.js    内核（也是静态文件）
+/fs/index.json        BrowserFS 的文件清单
+/fs/bin/sh            被执行的程序，按需加载
+/fs/usr/bin/{ls,wc,node}
+blob:http://127.0.0.1:8099/…   每个进程的 Worker
+```
+
+| 维度 | 是否有后端 |
+|---|---|
+| 进程调度 / 系统调用 / 文件系统 | ❌ 全在主线程 + Web Worker 里 |
+| 用户数据存储 | ❌ 内存可写层，刷新即失，不上传（换 IndexedDB 也仍在浏览器内） |
+| 遥测 / 上报 | ❌ 没有 |
+| 静态托管 | ✅ 需要，而且**必须能设 COOP/COEP 响应头** |
+| 构建 | ✅ 需要 Node（esbuild 打包 + 组装 fs + 生成 index.json） |
+
+部署要求两条：
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+目的是拿到 `SharedArrayBuffer`（同步系统调用路径用）。副作用是**所有子资源必须自托管**
+（xterm.js 已经 vendor 进 `web/vendor/`，不依赖 CDN）。
+
+平台兼容性：Cloudflare Pages / Netlify / Vercel（用 `_headers` 或 `vercel.json`）/ 自建 nginx 都可以；
+**GitHub Pages 不行**（不支持自定义响应头）。
+
+一个容易误会的地方：`curl` 并不是真的出网。内核的 socket 是进程内模拟，
+`connect()` 只接受 `localhost` 且只连内核内部的端口注册表（`kernel.ts` 里写着
+`TODO connect(): only localhost supported for now`）。所以没有任何真实网络出口。
+
+---
+
+## 架构
+
+```
+┌──────────────────────── 主线程 ────────────────────────┐
+│  xterm.js  ◀── 输出 ──┐                                │
+│     │                 │                                │
+│     └── 键盘 ──▶ kernel.input()                         │
+│                        │                               │
+│                  ┌─────▼──────┐                        │
+│                  │  Tty 设备   │  行规程 / 回显 / ^C / ^D │
+│                  └─────┬──────┘                        │
+│                  ┌─────▼──────────────────────────┐     │
+│                  │  Browsix Kernel                 │     │
+│                  │  进程表 · fd 表 · pipe · signal  │     │
+│                  │  BrowserFS（XHR 只读 + 内存可写）│     │
+│                  └─────┬──────────────────────────┘     │
+└────────────────────────┼───────────────────────────────┘
+             postMessage │
+     ┌───────────────────┼────────────────────┐
+     ▼                   ▼                    ▼
+  /bin/sh            /usr/bin/cat         /usr/bin/ls …
+  (dash, asm.js)     (browser-node)       (browser-node)
+```
+
+关键点：**tty 是内核里的一个 `IFile` 设备**，不是前端模拟。
+因此进程内部 `isatty(0)` 为真，dash 会以交互模式启动，`read(2)` 会真正阻塞等待输入。
+
+---
+
+## 目录结构
+
+```
+src/kernel/          内核源码（上游 04f0830 + 我们的改动）
+  tty.ts             ★ 新增：tty 设备（行规程、回显、信号、ioctl）
+  kernel.ts          ★ 改：/dev/tty、systemTty、ioctl 数据回传、wait 状态编码
+  pipe.ts            ★ 改：多写入排队 + EPIPE
+src/browser-node/    进程侧运行时源码（来自上游，未改）
+src/bin/             ★ 我们自己写的用户态程序（cat / head / help / clear …）
+web/                 前端（xterm.js + 终端胶水代码）
+scripts/build.mjs    构建：esbuild 打包 + 组装 fs + 生成 index.json
+scripts/serve.mjs    带 COOP/COEP 的静态服务器
+scripts/patch-dash.mjs  ★ 给预编译 dash 打二进制补丁（ioctl 回传）
+test/                Playwright 回归测试
+upstream/            上游仓库（未修改，用作对照与同步基线）
+vendor/browsix-package/  npm browsix@0.9.2 解包（预编译内核/用户态/dash）
+```
+
+---
+
+## 相对上游 Browsix 改了什么
+
+上游停在 2019 年，只支持"一次性执行命令 + 抓 stdout"，没有终端。要让它变成可用系统，
+需要修的东西按重要性排列：
+
+### 1. 新增 tty 设备（`src/kernel/tty.ts`，477 行）
+
+- `Tty`：输入队列、行缓冲、`readWaiter` 挂起语义（与 `Pipe` 同构）、
+  `icanon`/`echo`/`isig`、`^C`→SIGINT、`^D`→EOF、退格擦除（UTF-8 安全）、窗口大小。
+- `TtyFile implements IFile`：每个 fd 一个视图，共享同一个 `Tty`。
+- 输出方向做 **ONLCR**（`\n`→`\r\n`），否则所有程序输出都会在终端上阶梯状错位。
+
+### 2. 内核接线（`src/kernel/kernel.ts`）
+
+- `open()` 特判 `/dev/tty`、`/dev/console`、`/dev/tty0` → `TtyFile`（上游只有 `/dev/null`）。
+- 新增 `attachTerminal()` / `input()` / `resizeTerminal()` / `systemTty()`。
+- `spawn()` 增加 `initialFiles` 参数，让 fd 0/1/2 直接挂到终端上。
+- 前台进程跟踪：`ttyFgPid`，`^C` 只打前台，且**打到 shell 时不会杀掉 shell**，
+  而是让它丢弃当前行重新出提示符（真实 shell 的行为）。
+
+### 3. ioctl 数据回传
+
+上游 `ioctl` 直接 `return -ENOTTY`，且 emscripten 侧只传 `(fd, request)`，
+内核拿不到用户缓冲区指针。结果：dash 的 `tcgetpgrp()` 读到垃圾值 → 认为自己是后台任务 →
+死循环 `kill(0, SIGTTIN)`（实测每秒数百次，永远出不了提示符）。
+
+修法：
+- `scripts/patch-dash.mjs` 改预编译 dash 的 `___syscall54`，把 `argp/len` 一起传下去，
+  并把内核返回的数据写回进程堆；
+- 内核实现 `TCGETS/TCSETS/TIOCGWINSZ/TIOCGPGRP/TIOCSPGRP/FIONREAD`，
+  返回真实 `termios` / `winsize` / 前台进程组。
+
+### 4. 三个"看起来能用、其实有 bug"的内核行为
+
+| bug | 现象 | 修法 |
+|---|---|---|
+| `wait4` 状态编码错 | `exit(1)` 被 shell 当成"被 SIGHUP 杀死"，每次出错都多打一行 `Hangup` | 按 POSIX 编码 `(code & 0xff) << 8` |
+| `fcntl(F_DUPFD)` 语义错 | `echo x > f` 之后每条命令都报 `Cannot set tty process group (Bad file descriptor)` | 上游把 F_DUPFD 当成 `dup3(fd, arg)`；正确是"最小空闲 fd ≥ arg"。dash 的 `movefd()` 因此踩掉了自己的 tty fd |
+| `O_APPEND` 无效 | `echo a > f; echo b >> f` 文件里只剩 `b` | `RegularFile.write` 总传显式 position；O_APPEND 要传 `null` |
+| pipe 只记一个写等待者 | 大文件管道静默截断（64K/256K 边界）、随机丢数据 | 改成等待者队列，一次释放多个 |
+| 管道关闭后写入不报错 | `yes \| head -3` 永不结束 | 写已关闭管道返回 `EPIPE` |
+
+### 5. 用户态重写（`src/bin/`）
+
+上游 `cat`/`head` 在大文件上会截断且报 `cat: undefined`：
+
+- `cat`：改用 flowing mode 流式读，**退出前等所有 write 回调**（否则 worker 被回收，
+  管道里未确认的数据直接丢失——这正是 561294 字节的文件只读到 262144 的原因）。
+- `head`：支持 `-n N` 与 `-NUM`，够了就停，并关闭上游写端。
+- 新增 `help` / `clear` / `uname` / `hostname` / `true` / `false` / `yes`。
+- 构建时给所有上游 coreutils 注入 `strerror`，把 `err.message`（undefined）
+  换成 `No such file or directory` 这类真正的文案。
+
+### 6. 构建链
+
+上游的 `make` 需要 node 4/8 + gulp 3 + bower + Polymer 1 + browserify + TS 2.4，
+2026 年基本装不起来。现在：
+
+```bash
+esbuild src/kernel/kernel.ts --bundle --format=iife \
+  --external:webworker-threads --define:RELEASE=false \
+  --banner:js="var global=globalThis;" --outfile=dist/fs/boot/kernel.js
+```
+
+54ms 出包，不需要任何旧时代依赖。内核从 TS 源码直接构建，改动可审。
+
+---
+
+## 现在能做什么
+
+- ✅ 交互式 shell（dash），带提示符、回显、退格、`^C`、`^D`
+- ✅ 管道、重定向、`&&`/`||`/`;`、`$?`、变量展开、通配符（由 dash 提供）
+- ✅ `cd`/`pwd`/`exit` 等内建
+- ✅ 多进程：每个命令一个 Worker，`sh -c` 分叉
+- ✅ coreutils：`ls cat cp rm mkdir rmdir echo grep head tail wc sort tee touch stat sha1sum xargs`
+- ✅ 大文件管道字节精确（561294 字节经 1 跳、2 跳管道后仍然一致）
+- ✅ 前台任务 `^C` 中断，退出码 127/130/141 正确
+
+## 完整的 sh 规划
+
+当前 dash 的脚本语义已经实测 26/27 通过，但「完整」还差交互层（历史/行编辑/补全）、
+termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工具。
+详见 [docs/PLAN-SH.md](docs/PLAN-SH.md)，能力基线用 `npm run audit` 复现。
+
+## 还不能做什么（下一步）
+
+- ❌ **持久化**：可写层是内存，刷新即失（换 BrowserFS `IndexedDB` 后端即可，`BootWith` 已支持）
+- ❌ **作业控制**：`^Z`/`fg`/`bg`/`jobs` —— 需要真正的进程组模型（`&` 与 `jobs` 已部分可用）
+- ❌ **历史 / 行编辑 / Tab 补全** —— 见 PLAN-SH 的 M6
+- ❌ **`stty` 语义**：`TCSETS` 接受但忽略，`stty raw`/`read -s` 无效
+- ❌ **全屏程序**：`vim`/`less`/`top` —— 需要 `TERMIOS` 真正生效（目前 `TCSETS` 接受但忽略）与 `TIOCGWINSZ` 在用户态的接线
+- ❌ **wasm 程序**：`/usr/bin/ld` 依赖同步系统调用路径；`Atomics.wake` 已修（改为 `notify`），但尚未端到端验证
+- ❌ **SIGPIPE 语义**：目前以退出码 141 近似，而非真信号
+- ⚠️ 移动端键盘/尺寸适配未验证
+
+---
+
+## 复现与调试
+
+```bash
+npm run build && npm run serve
+node test/demo.mjs          # 生成 test/demo.png
+node test/interactive.mjs   # 9 项交互断言
+node test/pipes.mjs         # 管道字节数
+node test/coreutils.mjs     # cat/head/yes/错误文案
+```
+
+内核侧调试：在页面里设 `window.__TTY_DEBUG = true` 可打印 tty 的读写轨迹
+（`[tty] read pending` / `[tty] line committed` / `[tty] write`）。
+
+---
+
+## 上游与许可
+
+- 内核、`browser-node`、dash/ld 预编译产物来自
+  [plasma-umass/browsix](https://github.com/plasma-umass/browsix)（MIT / ISC），
+  固定在 `04f0830`，`upstream/` 保持原样未改动。
+- 我们新增/修改的文件见上面的表格；`src/kernel/tty.ts` 为原创。

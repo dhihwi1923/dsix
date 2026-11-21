@@ -1,0 +1,14 @@
+import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+const b = await chromium.launch();
+const p = await b.newPage();
+p.on('console', m => { const t = m.text(); if (!/TODO|DevTools/.test(t)) console.log('[c]', t.slice(0, 220)); });
+p.on('pageerror', e => console.log('[pageerror]', e.message.slice(0,200)));
+await p.addInitScript(() => { window.__STRACE = true; });
+await p.goto('http://127.0.0.1:8099/');
+await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
+await p.waitForTimeout(2500);
+console.log('=== 执行 cat /proc/tty/size ===');
+await p.keyboard.type('cat /proc/tty/size', {delay:3});
+await p.keyboard.press('Enter');
+await p.waitForTimeout(2500);
+await b.close();

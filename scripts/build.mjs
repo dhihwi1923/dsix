@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// Build the browser POSIX system:
+//   1. bundle the kernel (TypeScript) with esbuild
+//   2. assemble the root filesystem under dist/fs
+//   3. generate the BrowserFS index.json
+//   4. copy the web front-end
+//
+// Usage: node scripts/build.mjs [--dev]
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dist = path.join(root, 'dist');
+const pkgSrc = process.env.BROWSIX_PKG || path.join(root, 'vendor/browsix-package');
+
+function log(msg) { console.log('  ' + msg); }
+function cp(src, dst) {
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+}
+function cpExec(src, dst) {
+  cp(src, dst);
+  fs.chmodSync(dst, 0o755);
+}
+
+// ---------------------------------------------------------------- clean
+fs.rmSync(dist, { recursive: true, force: true });
+fs.mkdirSync(path.join(dist, 'fs'), { recursive: true });
+
+// ---------------------------------------------------------------- kernel
+log('bundling kernel');
+const esbuild = path.join(root, 'node_modules/.bin/esbuild');
+execFileSync(esbuild, [
+  path.join(root, 'src/kernel/kernel.ts'),
+  '--bundle',
+  '--format=iife',
+  '--target=chrome100,firefox100,safari15',
+  '--external:webworker-threads',
+  '--define:RELEASE=false',
+  // browserify used to inject these two; esbuild does not
+  '--banner:js=var global=globalThis;',
+  '--outfile=' + path.join(dist, 'fs/boot/kernel.js'),
+  '--log-level=warning',
+], { stdio: 'inherit' });
+const kernelPath = path.join(dist, 'fs/boot/kernel.js');
+log('kernel: ' + (fs.statSync(kernelPath).size / 1024).toFixed(0) + ' KB');
+
+// sanity: the bundle must install the Boot() entry point on window.  A
+// silent regression here (e.g. a CommonJS file treated as ESM) leaves
+// a page that loads but never boots.
+const kernelSrc = fs.readFileSync(kernelPath, 'utf8');
+if (!kernelSrc.includes('window.Boot = Boot')) {
+  console.error('\nERROR: kernel bundle does not define window.Boot');
+  console.error('       (a .js file containing `exports.` was probably treated as ESM)');
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------- userland
+log('assembling root filesystem');
+const fsRoot = path.join(dist, 'fs');
+for (const d of ['bin', 'boot', 'dev', 'etc', 'home/browsix', 'tmp', 'usr/bin'])
+  fs.mkdirSync(path.join(fsRoot, d), { recursive: true });
+
+// /bin/sh and /usr/bin/sh: the emscripten dash build.  It needs a
+// small binary patch for tty ioctl replies (see patch-dash.mjs).
+log('patching dash');
+const patchedDash = path.join(dist, '.dash.js');
+execFileSync(process.execPath, [
+  path.join(root, 'scripts/patch-dash.mjs'),
+  path.join(pkgSrc, 'src/dash.js'),
+  patchedDash,
+], { stdio: 'inherit' });
+cpExec(patchedDash, path.join(fsRoot, 'bin/sh'));
+cpExec(patchedDash, path.join(fsRoot, 'usr/bin/sh'));
+fs.rmSync(patchedDash);
+
+// /usr/bin/ld: dynamic linker for wasm binaries
+if (fs.existsSync(path.join(pkgSrc, 'src/ld.js')))
+  cpExec(path.join(pkgSrc, 'src/ld.js'), path.join(fsRoot, 'usr/bin/ld'));
+
+// /usr/bin/node: the browser-node runtime (executes the JS programs below)
+cpExec(path.join(pkgSrc, 'lib-dist/lib/browser-node/browser-node.js'),
+       path.join(fsRoot, 'usr/bin/node'));
+
+// Core utilities are node programs with a shebang.  They were
+// written against BrowserFS errors that carried a .message; the
+// kernel hands back plain errno numbers, so give every program a
+// strerror() and rewrite the bare `err.message` uses.
+const ERRNO_HELPER = `
+function __errmsg(e) {
+  if (e && e.message) return e.message;
+  var n = (typeof e === 'number') ? -e : (e && e.errno ? -e.errno : 0);
+  var m = {2:'No such file or directory',3:'No such process',9:'Bad file descriptor',
+    13:'Permission denied',17:'File exists',20:'Not a directory',21:'Is a directory',
+    22:'Invalid argument',28:'No space left on device',32:'Broken pipe',
+    40:'Too many levels of symbolic links'};
+  return m[n] || ('error ' + n);
+}
+`;
+
+// core utilities: node programs with a shebang
+const binDir = path.join(pkgSrc, 'lib/bin');
+let nBins = 0;
+for (const f of fs.readdirSync(binDir)) {
+  if (!f.endsWith('.js') || f.endsWith('.d.ts')) continue;
+  const name = f.replace(/\.js$/, '');
+  let body = fs.readFileSync(path.join(binDir, f), 'utf8');
+  if (body.includes('err.message')) {
+    body = body.split('err.message').join('__errmsg(err)');
+    body = ERRNO_HELPER + body;
+  }
+  fs.writeFileSync(path.join(fsRoot, 'usr/bin', name), '#!/usr/bin/env node\n' + body, { mode: 0o755 });
+  nBins++;
+}
+log(nBins + ' utilities');
+
+// our own programs (plain JS, run on browser-node like the rest)
+let nExtra = 0;
+const srcBin = path.join(root, 'src/bin');
+if (fs.existsSync(srcBin)) {
+  for (const f of fs.readdirSync(srcBin)) {
+    if (!f.endsWith('.js')) continue;
+    let body = fs.readFileSync(path.join(srcBin, f), 'utf8');
+    if (!body.startsWith('#!')) body = '#!/usr/bin/env node\n' + body;
+    // local programs shadow the packaged coreutils of the same name
+    fs.writeFileSync(path.join(fsRoot, 'usr/bin', f.replace(/\.js$/, '')), body, { mode: 0o755 });
+    nExtra++;
+  }
+}
+log(nExtra + ' local programs');
+
+// a few files that make the system feel less empty
+fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
+  '\n  Browsix — a POSIX system in your browser\n\n' +
+  '  Type "help" for a list of commands.\n\n');
+fs.writeFileSync(path.join(fsRoot, 'etc/hostname'), 'browsix\n');
+fs.writeFileSync(path.join(fsRoot, 'etc/passwd'),
+  'root:x:0:0:root:/root:/bin/sh\nbrowsix:x:1000:1000:Browsix:/home/browsix:/bin/sh\n');
+
+// ---------------------------------------------------------------- index.json
+log('indexing filesystem');
+const index = {};
+function walk(dir, node) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name.startsWith('.') || ent.name === 'index.json') continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      node[ent.name] = {};
+      walk(full, node[ent.name]);
+    } else {
+      node[ent.name] = null;
+    }
+  }
+}
+walk(fsRoot, index);
+fs.writeFileSync(path.join(fsRoot, 'index.json'), JSON.stringify(index));
+
+// ---------------------------------------------------------------- web
+log('copying web front-end');
+for (const f of fs.readdirSync(path.join(root, 'web'))) {
+  fs.cpSync(path.join(root, 'web', f), path.join(dist, f), { recursive: true });
+}
+
+const total = execFileSync('du', ['-sh', dist]).toString().split('\t')[0].trim();
+log('done → dist/ (' + total + ')');
