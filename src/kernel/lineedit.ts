@@ -37,6 +37,8 @@ export interface EditorHooks {
 	interrupt: () => void;
 	/** ^D on an empty line */
 	eof: () => void;
+	/** ^Z: ask the tty to stop the foreground job */
+	suspend: () => void;
 }
 
 export class LineEditor {
@@ -251,9 +253,11 @@ export class LineEditor {
 			case KEY.CTRL_Y:
 				return;
 			case KEY.CTRL_Z:
-				// let the tty turn this into SIGTSTP
-				this.hooks.write('');
-				return this.handleSuspend();
+				this.buf = '';
+				this.cursor = 0;
+				this.hooks.write('^Z\r\n');
+				this.hooks.suspend();
+				return;
 		}
 
 		if (code < 0x20)
@@ -262,11 +266,6 @@ export class LineEditor {
 		// printable (including UTF-8 continuation units)
 		this.buf = this.buf.slice(0, this.cursor) + ch + this.buf.slice(this.cursor);
 		this.cursor += 1;
-		this.repaint();
-	}
-
-	private handleSuspend(): void {
-		// the tty layer handles the actual signal; just repaint
 		this.repaint();
 	}
 

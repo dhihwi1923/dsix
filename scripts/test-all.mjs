@@ -12,6 +12,7 @@ const suites = [
   ['watchdog',    '焊死进程回收与会话恢复'],
   ['termios',     'termios：stty / 回显 / raw'],
   ['tools',       '用户态工具：ps/kill/env/which/date/seq/tr/tail'],
+  ['jobs',        '作业控制：^Z / jobs / bg / fg / kill %n'],
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 

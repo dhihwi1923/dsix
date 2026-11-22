@@ -33,7 +33,7 @@ async function run(cmd, expect) {
 
 await wait(/^#\s?$/m, 20000);
 
-check(await run('ps', /PID\s+PPID\s+STAT/), 'ps 输出表头');
+check(await run('ps', /PID\s+PPID\s+PGID\s+STAT/), 'ps 输出表头（含进程组）');
 check(/\/bin\/sh/.test(await screen()), 'ps 能看到 shell 进程');
 check(await run('env', /USER=browsix/m), 'env 打印环境变量');
 check(await run('which ls', /\/usr\/bin\/ls/), 'which 找到命令');

@@ -48,13 +48,44 @@ var done=(function(result,data){
   if(data&&argp){ HEAPU8.set(data,argp); }
   resume((function(){return result|0}))
 });
-SYSCALLS.browsix.syscall.syscallAsync(done,"ioctl",[fd,op,argp,argl])`;
+var data=null;
+if(op===21520||op===21524){ data=HEAPU8.slice(argp,argp+4); }
+SYSCALLS.browsix.syscall.syscallAsync(done,"ioctl",[fd,op,argp,argl,data])`;
 
 if (src.includes(OLD_IOCTL)) {
   src = src.replace(OLD_IOCTL, NEW_IOCTL.trim());
   patches++;
 } else {
   console.error('warning: ioctl patch site not found (already patched?)');
+}
+
+// ---------------------------------------------------------------- setpgid
+// The stub answers from a hardcoded PROCINFO and never tells the
+// kernel, so `jobctl` can never establish a process group.  Forward it
+// and keep PROCINFO.pgid in sync (getpgrp() reads that).
+const OLD_SETPGID =
+  'var pid=SYSCALLS.get(),pgid=SYSCALLS.get();' +
+  'if(pid&&pid!==PROCINFO.pid)return-ERRNO_CODES.ESRCH;' +
+  'if(pgid&&pgid!==PROCINFO.pgid)return-ERRNO_CODES.EPERM;return 0';
+
+const NEW_SETPGID = `
+if(ENVIRONMENT_IS_BROWSIX){return EmterpreterAsync.handle((function(resume){
+var pid=SYSCALLS.get(),pgid=SYSCALLS.get();
+var done=(function(result){
+  if(!result){ PROCINFO.pgid = pgid || PROCINFO.pid; }
+  resume((function(){return result|0}))
+});
+SYSCALLS.browsix.syscall.syscallAsync(done,"setpgid",[pid,pgid])
+}))}
+var pid=SYSCALLS.get(),pgid=SYSCALLS.get();
+if(pid&&pid!==PROCINFO.pid)return-ERRNO_CODES.ESRCH;
+if(pgid&&pgid!==PROCINFO.pgid)return-ERRNO_CODES.EPERM;return 0`.trim();
+
+if (src.includes(OLD_SETPGID)) {
+  src = src.replace(OLD_SETPGID, NEW_SETPGID);
+  patches++;
+} else {
+  console.error('warning: setpgid patch site not found');
 }
 
 // ---------------------------------------------------------------- Atomics

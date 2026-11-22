@@ -40,7 +40,7 @@ npm run serve        # http://127.0.0.1:8099
 打开页面就能得到一个可交互的终端。跑回归测试（需要 Playwright + Chromium）：
 
 ```bash
-npm test             # 全部 10 个套件、63 项断言
+npm test             # 全部 11 个套件、82 项断言
 npm run test:one editor   # 只跑某个套件
 npm run audit        # sh 能力审计（27 项）
 ```
@@ -226,7 +226,8 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 | `Delete` | 删光标处字符 |
 | `Tab` | 补全命令名与文件路径（唯一匹配直接补，多匹配列出来） |
 | `Ctrl-L` | 清屏重绘 |
-| `Ctrl-C` | 放弃当前行（打断前台任务） |
+| `Ctrl-C` | 放弃当前行 / 中断前台进程组 |
+| `Ctrl-Z` | 挂起前台进程组（`jobs` / `fg` / `bg` 恢复） |
 | `Ctrl-D` | 空行时结束会话 |
 
 这些都在 **tty 里实现**（`src/kernel/lineedit.ts`），不是改 shell —— 所以 `read` 之类的
@@ -235,6 +236,7 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 ## 现在能做什么
 
 - ✅ 交互式 shell（dash），带提示符、回显、退格、`^C`、`^D`
+- ✅ **作业控制**：`&`、`jobs`、`^Z`、`fg %n`、`bg %n`、`kill %n` —— 真的进程组、真的 `WIFSTOPPED`
 - ✅ 行编辑：光标移动、词操作、历史（含持久化）、`Ctrl-R` 搜索、Tab 补全
 - ✅ `stty`：`-echo`/`echo`/`raw`/`sane`/`size` 真的改变内核 tty 状态（经 `/proc/tty/*` 控制面）
 - ✅ 自愈：进程焊死会被看门狗回收，终端会话自动重启（不会留下死终端）
@@ -258,7 +260,7 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 
 - ❌ **持久化**：可写层是内存，刷新即失。试过 `OverlayFS(IndexedDB, XHR)`，这个 browserfs fork
   上初始化会抛 `_this.init is not a function`，已回退；改自写镜像层是下一步
-- ❌ **作业控制**：`^Z`/`fg`/`bg`/`jobs` —— 需要真正的进程组模型（`&` 与 `jobs` 已部分可用）
+
 - ⚠️ **`trap` 永不触发**：预编译 dash 的 `sigaction` 是空桩（见 PLAN-SH K14）
 - ⚠️ **在 shell 自己的终端上 `stty raw`** 会让 dash 失去行缓冲（真实终端同样如此；
   raw 模式是留给前台程序如 `vim`/`less` 的）

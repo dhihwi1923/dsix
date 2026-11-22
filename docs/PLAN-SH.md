@@ -2,9 +2,9 @@
 
 > 2026-11-21 ｜ 依据：`test/audit-shell.mjs` 实跑 27 项 + 交互探针，非推断
 >
-> **进展：M6 与 M7 已完成。** 行编辑/历史/补全、termios（`stty`）、EINTR、
-> 内核异常隔离、焊死进程自愈全部落地，`npm test` 9 个套件 50 项断言全绿，
-> sh 能力审计 **27/27**。M8（作业控制）仍是最大的一块，见下文 R1。
+> **进展：M6 / M7 / M8 全部完成。** 行编辑/历史/补全、termios（`stty`）、EINTR、
+> 内核异常隔离、焊死进程自愈，以及**真正的作业控制**（`^Z`/`jobs`/`fg`/`bg`/`kill %n`）
+> 都已落地。`npm test` 11 个套件全绿，sh 能力审计 **27/27**。
 
 ---
 
@@ -250,17 +250,17 @@ echo alive           # 永远不执行
 | 7.7 | `EINTR`：`^C` 让阻塞中的 `read` 立即返回 | ✅ `test/signals.mjs` 通过 |
 | 7.8 | `SIGWINCH`：resize 时通知前台进程与 shell | ✅ 已接线 |
 
-### M8 作业控制（5~8 人日，含 2 天 spike）
+### M8 作业控制 —— ✅ 已完成（比预估省：spike 直接成了实现）
 
 | # | 任务 | 验收 |
 |---|---|---|
-| 8.0 | **spike**：dash 补丁打通 `getpid`/`setpgid`/`tcsetpgrp` | `jobs` 显示 `Stopped` |
-| 8.1 | 内核：`pgid`/`sid` 字段，`setpgid`/`getpgid`/`setsid` | `ps` 能看到 pgid |
-| 8.2 | 内核：停止状态（`Stopped`）+ `SIGCONT` 恢复 | `^Z` 后进程真的停住 |
-| 8.3 | 内核：`wait4` 支持 `WUNTRACED`/`WNOHANG` + 正确 `WIFSTOPPED` 编码 | `jobs` 状态正确 |
-| 8.4 | tty：`tcsetpgrp` 真正切换前台组；后台进程读终端 → `SIGTTIN` | `cat &` 后读终端被暂停 |
-| 8.5 | `^Z` / `fg` / `bg` / `jobs` / `kill %n` / `%n` 全链路 | 交互脚本逐项通过 |
-| 8.6 | 退出时给后台任务发 `SIGHUP` | 关页面/退出 shell 无泄漏 worker |
+| 8.0 | spike：确认 `kill`/`wait4` 已经把参数传给内核，只有 `setpgid`/`getpgrp` 是桩 | ✅ 工作量比预估小一半 |
+| 8.1 | 内核：`Task.pgid`、`setpgid`/`getpgid`/`getpgrp`、`ps` 显示 pgid | ✅ |
+| 8.2 | 内核：`Stopped` 状态 + `SIGTSTP`/`SIGSTOP`/`SIGCONT`，停止时把终端交还 shell | ✅ |
+| 8.3 | 内核：`wait4` 的 `WUNTRACED`/`WNOHANG`/`WCONTINUED` + `WIFSTOPPED`/`WIFSIGNALED` 编码 | ✅ |
+| 8.4 | tty：`tcsetpgrp` 真的传值（dash 补丁把 4 字节 pgid 一起发上来） | ✅ |
+| 8.5 | `^Z` / `fg %n` / `bg %n` / `jobs` / `kill %n` 全链路 | ✅ `test/jobs.mjs` 19 项 |
+| 8.6 | 退出时给后台任务发 `SIGHUP` | 🟡 未做（关页面时 worker 随页面销毁） |
 
 ### M9 用户态补齐 —— 🟡 大部分完成
 
@@ -376,7 +376,7 @@ dash 侧（`patch-dash.mjs` 的延伸）：
 
 | # | 风险 | 概率 | 影响 | 应对 |
 |---|---|---|---|---|
-| R1 | dash 补丁做不出真作业控制（emterpreter + 异步 syscall 太绕） | **中** | 高 | M8.0 先做 2 天 spike；失败切路线 C |
+| R1 | ~~dash 补丁做不出真作业控制~~ | — | — | ✅ 已消除：只改 `setpgid` 一处，`kill`/`wait4` 本来就是通的 |
 | R2 | 浏览器无法异步中断 CPU 忙循环 | 高 | 中 | 明确"信号只对阻塞中的进程生效"，文档写清 |
 | R3 | 行编辑器与 dash 的 `PS2`/多行、以及程序自己读终端冲突 | 中 | 中 | 只在 `ttyFgPid === shellPid` 且无前台任务时启用编辑器 |
 | R4 | 提示符检测（redraw 时重放 PS1）在带颜色/宽度时错位 | 中 | 低 | 用 xterm 的 `unicode` 宽度；先支持纯文本 PS1 |

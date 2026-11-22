@@ -71,15 +71,48 @@ audit-shell   sh 能力审计                                ok  27/27
 初始化直接抛 `_this.init is not a function`，已回退到内存层并写进文档。
 下一步建议自写「内存 FS + 脏文件定期镜像到 IndexedDB」，绕开 OverlayFS。
 
-## 6. 明确没做
+## 6. 补充（次日上午）：作业控制也做完了
 
-- **M8 作业控制**（`^Z`/`fg`/`bg`/`jobs` 真语义）。这是全项目最大的一块，需要内核加
-  进程组/会话/停止态 + 给预编译 dash 打较深的补丁，我在 PLAN-SH 里标为 R1，
-  建议先用 2 天做 spike 再决定要不要走（失败就转 mksh→wasm 路线）。
+早上补上 M8，**`^Z` / `jobs` / `fg %n` / `bg %n` / `kill %n` 全部是真语义**，
+`test/jobs.mjs` 19 项断言全过：
+
+```
+# sleep 300 &
+# sleep 300
+^Z
+[2] + Stopped                    sleep 300
+# jobs
+[2] + Stopped                    sleep 300
+[1] - Running                    sleep 300
+# ps
+  PID  PPID  PGID  STAT     COMMAND
+    1     0     1  waiting  /bin/sh -i
+    2     1     2  running  /usr/bin/node /usr/bin/sleep 300
+    3     1     3  stopped  /usr/bin/node /usr/bin/sleep 300
+# bg %2
+# fg %2
+^C
+# kill %1
+[1] + Terminated                 sleep 300
+```
+
+关键发现：**比预估省得多**。预编译 dash 里 `kill`（含负数 pid = 进程组）和
+`wait4`（含 options）本来就会把参数发给内核，只有 `setpgid`/`getpgrp` 是硬编码桩。
+所以只改了一处 dash 补丁 + 内核补进程组/停止态。
+
+三个必须踩准的细节（都写进 PLAN-SH §10 了）：
+1. dash 编译期 `PROCINFO.pgid = 42`，而 `setjobctl()` 会 `while (tcgetpgrp() != getpgrp()) killpg(0,SIGTTIN)`。
+   终端起始进程组必须是 42，否则 shell 在启动时把自己停掉。
+2. 停止的子进程只能向 `wait(2)` 报告**一次**；否则 dash 用 `WNOHANG` 排空时会拿同一个
+   stopped 子进程无限循环。
+3. 被信号杀死的进程状态要按 POSIX 编码（低 7 位放信号号），否则 shell 会把
+   `kill %1` 显示成 `Done(241)` 而不是 `Terminated`。
+
+## 7. 明确没做
 - **`trap` 仍然无效**（K14）：预编译 dash 的 `sigaction` 是空桩，要让它工作必须重编 dash。
 - `sed`/`df`/`du` 未补。
 
-## 7. 可以怎么验收
+## 8. 可以怎么验收
 
 ```bash
 npm run build && npm run serve     # 然后开 http://127.0.0.1:8099/
@@ -90,6 +123,13 @@ npm run audit                      # 27/27
 上手建议按这个顺序敲（都能体现今晚的工作）：
 
 ```sh
+sleep 300 &            # 后台任务
+sleep 300              # 前台，然后 ^Z
+^Z                     # → [2] + Stopped
+jobs                   # → 列出 Stopped %2 与 Running %1
+bg %2                  # 让 %2 转后台
+fg %2                  # 拉回前台，^C 结束
+kill %1                # → [1] + Terminated
 ↑                      # 历史
 cat /etc/hos<Tab>      # 路径补全
 ech<Tab>hello          # 命令补全

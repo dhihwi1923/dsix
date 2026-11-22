@@ -33,6 +33,10 @@ function flag(name: string, dflt: boolean): boolean {
 	return (typeof globalThis !== 'undefined' && typeof (<any>globalThis)[name] !== 'undefined')
 		? !!(<any>globalThis)[name] : dflt;
 }
+// dash was compiled with PROCINFO.pgid == 42; the terminal starts in
+// that group so its job-control bootstrap agrees with us.
+const BOOTSTRAP_PGRP = 42;
+
 let DEBUG = flag('__DEBUG', false);
 let STRACE = flag('__STRACE', false);
 // noisy diagnostics for ioctl on non-tty fds; flip to true when
@@ -590,6 +594,20 @@ class AsyncSyscalls {
 		this.sys.kill(ctx.task, pid, sig, ctx.complete.bind(ctx));
 	}
 
+	setpgid(ctx: SyscallContext, pid: number, pgid: number): void {
+		this.sys.setpgid(ctx.task, pid, pgid, ctx.complete.bind(ctx));
+	}
+
+	getpgid(ctx: SyscallContext, pid: number): void {
+		this.sys.getpgid(ctx.task, pid, (err: number, pgid?: number) => {
+			ctx.complete(err, pgid);
+		});
+	}
+
+	getpgrp(ctx: SyscallContext): void {
+		ctx.complete(0, this.sys.getpgrp(ctx.task));
+	}
+
 	execve(ctx: SyscallContext, filename: Uint8Array, args: Uint8Array[], env: Uint8Array[]): void {
 		// TODO: see if its possible/useful to avoid
 		// converting from uint8array to string here.
@@ -1008,8 +1026,8 @@ class AsyncSyscalls {
 		this.sys.readlink(ctx.task, spath, ctx.complete.bind(ctx));
 	}
 
-	ioctl(ctx: SyscallContext, fd: number, request: number, argp: number, len: number): void {
-		this.sys.ioctl(ctx.task, fd, request, argp, len, (err: number, data?: Uint8Array) => {
+	ioctl(ctx: SyscallContext, fd: number, request: number, argp: number, len: number, input?: Uint8Array): void {
+		this.sys.ioctl(ctx.task, fd, request, argp, len, input, (err: number, data?: Uint8Array) => {
 			if (typeof data === 'undefined')
 				ctx.complete(err);
 			else
@@ -1064,13 +1082,19 @@ export class Syscalls {
 	}
 
 	kill(task: ITask, pid: number, sig: number, cb: (err: number) => void): void {
-		// FIXME
-		if (sig === constants.SIGKILL || sig === constants.SIGTERM) {
-			this.kernel.kill(pid);
-			cb(0);
-		} else {
-			this.kernel.signal(pid, sig, cb);
-		}
+		this.kernel.deliverSignal(task, pid, sig, cb);
+	}
+
+	setpgid(task: ITask, pid: number, pgid: number, cb: (err: number) => void): void {
+		this.kernel.setpgid(task, pid, pgid, cb);
+	}
+
+	getpgid(task: ITask, pid: number, cb: (err: number, pgid?: number) => void): void {
+		this.kernel.getpgid(task, pid, cb);
+	}
+
+	getpgrp(task: ITask): number {
+		return this.kernel.getpgrp(task);
 	}
 
 	chdir(task: ITask, path: string, cb: (err: number) => void): void {
@@ -1642,6 +1666,7 @@ export class Syscalls {
 	// buffer in the calling process that the reply is copied into
 	// (see scripts/patch-dash.mjs for the userland half).
 	ioctl(task: ITask, fd: number, request: number, argp: number, len: number,
+	      input: Uint8Array | undefined,
 	      cb: (err: number, data?: Uint8Array) => void): void {
 		let f: IFile = task.files[fd];
 		if (!f) {
@@ -1680,8 +1705,13 @@ export class Syscalls {
 				return cb(0, b);
 			}
 			case TIOCSPGRP: {
-				// we accept the request: there is exactly one
-				// process group per terminal here
+				// dash tells us which process group owns the
+				// terminal; remember it so ^C/^Z hit the right group
+				if (input && input.length >= 4) {
+					let v = new DataView(input.buffer, input.byteOffset, input.byteLength).getInt32(0, true);
+					tty.pgrp = v;
+					(<Kernel>this.kernel).setForegroundPgrp(v);
+				}
 				return cb(0);
 			}
 			case TIOCGWINSZ: {
@@ -1799,6 +1829,11 @@ export class Kernel implements IKernel {
 			cols: 80,
 			onSignal: (sig: number) => { this.signalForeground(sig); },
 		});
+		// dash's compiled-in PROCINFO.pgid is 42 and its setjobctl()
+		// loops on `tcgetpgrp() != getpgrp()`, so the terminal must
+		// start out agreeing with it.  The first setpgid(2) replaces
+		// this with a real process group.
+		this.tty.pgrp = BOOTSTRAP_PGRP;
 		this.editor = new LineEditor({
 			write: (s: string) => this.tty.writeEditor(s),
 			prompt: () => this.tty.lastLineText,
@@ -1816,6 +1851,7 @@ export class Kernel implements IKernel {
 					this.tty.submitEditedLine('');
 			},
 			eof: () => this.tty.submitEof(),
+			suspend: () => this.signalForeground(20 /* SIGTSTP */),
 		}, this.loadHistory());
 		this.syscallsCommon = new Syscalls(this);
 		this.syscalls = new AsyncSyscalls(this.syscallsCommon);
@@ -1913,6 +1949,217 @@ export class Kernel implements IKernel {
 			this.signal(targets[i], 28 /* SIGWINCH */, () => {});
 	}
 
+	/** After ^C, kill whatever in the group survived (busy loop etc). */
+	private armGroupInterruptFallback(pgid: number, sig: number): void {
+		setTimeout(() => {
+			let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
+			for (let i = 0; i < ids.length; i++) {
+				let t = this.tasks[ids[i]];
+				if (!t || t.pgid !== pgid)
+					continue;
+				if (t.state === TaskState.Zombie || t.state === TaskState.Stopped)
+					continue;
+				this.exit(t, -sig);
+			}
+		}, 400);
+	}
+
+	/** ^C has to stop a busy loop too: kill it if it ignores the signal. */
+	private armInterruptFallback(task: Task, sig: number): void {
+		if (sig !== 2 && sig !== 3)
+			return;
+		let pid = task.pid;
+		setTimeout(() => {
+			let t = this.tasks[pid];
+			if (t && (t.state === TaskState.Zombie || t.state === TaskState.Stopped))
+				return;
+			if (t)
+				this.exit(t, -sig);
+		}, 400);
+	}
+
+	// ---- signals and job control ------------------------------
+
+	/** Stop/continue/signal every member of a process group. */
+	deliverSignalToGroup(pgid: number, sig: number): boolean {
+		let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
+		let hit = false;
+		for (let i = 0; i < ids.length; i++) {
+			let t = this.tasks[ids[i]];
+			if (t && t.pgid === pgid && t.state !== TaskState.Zombie) {
+				this.deliverOne(t, sig);
+				hit = true;
+			}
+		}
+		return hit;
+	}
+
+	/**
+	 * kill(2) semantics: pid > 0 targets one process, pid == 0 the
+	 * caller's process group, pid < 0 the group -pid.
+	 */
+	deliverSignal(from: ITask, pid: number, sig: number, cb: (err: number) => void): void {
+		let targets: Task[] = [];
+		if (pid > 0) {
+			if (pid in this.tasks)
+				targets.push(this.tasks[pid]);
+		} else {
+			let pgid = (pid === 0) ? (<Task>from).pgid : -pid;
+			let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
+			for (let i = 0; i < ids.length; i++) {
+				let t = this.tasks[ids[i]];
+				if (t && t.pgid === pgid)
+					targets.push(t);
+			}
+		}
+
+		if (!targets.length) {
+			cb(-constants.ESRCH);
+			return;
+		}
+
+		for (let i = 0; i < targets.length; i++)
+			this.deliverOne(targets[i], sig);
+		cb(0);
+	}
+
+	private deliverOne(task: Task, sig: number): void {
+		if (task.state === TaskState.Zombie)
+			return;
+
+		if (sig === 9 /* SIGKILL */) {
+			this.exit(task, -9);
+			return;
+		}
+
+		// job control stop
+		if (sig === constants.SIGTSTP || sig === constants.SIGSTOP ||
+			sig === constants.SIGTTIN || sig === constants.SIGTTOU) {
+			this.stopTask(task, sig);
+			return;
+		}
+
+		// continue
+		if (sig === constants.SIGCONT) {
+			this.continueTask(task);
+			return;
+		}
+
+		task.signal('signal' + sig, []);
+
+		// Most programs in this system (browser-node utilities) install
+		// no handlers, so a posted signal alone would leave them
+		// running.  Give handlers a moment, then make it real.
+		if (sig === constants.SIGTERM || sig === constants.SIGHUP ||
+			sig === constants.SIGQUIT || sig === constants.SIGINT) {
+			let pid = task.pid;
+			setTimeout(() => {
+				let t = this.tasks[pid];
+				if (!t || t.state === TaskState.Zombie || t.state === TaskState.Stopped)
+					return;
+				this.exit(t, -sig);
+			}, 300);
+		}
+	}
+
+	/** Freeze a process: keep the worker, stop scheduling it. */
+	stopTask(task: Task, sig: number): void {
+		if (task.state === TaskState.Zombie || task.state === TaskState.Stopped)
+			return;
+		task.stopSignal = sig;
+		task.state = TaskState.Stopped;
+		task.stopReported = false;
+		// a stopped foreground job hands the terminal back to the shell
+		if (this.ttyFgPid === task.pid)
+			this.ttyFgPid = this.ttyShellPid;
+		if (task.parent)
+			task.parent.childStopped(task.pid, sig);
+	}
+
+	/** Resume a stopped process. */
+	continueTask(task: Task): void {
+		if (task.state !== TaskState.Stopped)
+			return;
+		task.stopSignal = 0;
+		task.stopReported = false;
+		task.state = TaskState.Interruptable;
+		task.signal('signal' + constants.SIGCONT, []);
+		if (task.parent)
+			task.parent.childContinued(task.pid);
+	}
+
+	/** tcsetpgrp(3): remember which group owns the terminal. */
+	setForegroundPgrp(pgid: number): void {
+		let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
+		for (let i = 0; i < ids.length; i++) {
+			let t = this.tasks[ids[i]];
+			if (t && t.pgid === pgid && t.state !== TaskState.Zombie) {
+				this.ttyFgPid = t.pid;
+				return;
+			}
+		}
+		this.ttyFgPid = this.ttyshellPidSafe();
+	}
+
+	private ttyshellPidSafe(): number {
+		return (this.ttyShellPid && this.ttyShellPid in this.tasks) ? this.ttyShellPid : 0;
+	}
+
+	/** Signal the terminal's foreground process group. */
+	signalForegroundGroup(sig: number): boolean {
+		let pgid = this.tty.pgrp;
+		if (!pgid)
+			return false;
+		if (!this.deliverSignalToGroup(pgid, sig))
+			return false;
+		return true;
+	}
+
+	// ---- process groups ---------------------------------------
+
+	/** setpgid(2): pid 0 means "me", pgid 0 means "my pid". */
+	setpgid(task: ITask, pid: number, pgid: number, cb: (err: number) => void): void {
+		let target: Task;
+		if (pid === 0 || pid === task.pid) {
+			target = <Task>task;
+		} else {
+			// a parent may only move its own children
+			if (pid in this.tasks) {
+				let t = this.tasks[pid];
+				if (t.parent !== task) {
+					cb(-constants.EPERM);
+					return;
+				}
+				target = t;
+			} else {
+				cb(-constants.ESRCH);
+				return;
+			}
+		}
+
+		let want = (pgid === 0) ? target.pid : pgid;
+		// the group has to exist: either it is the target's own pid or
+		// some process already leads it
+		if (want !== target.pid && !(want in this.tasks)) {
+			cb(-constants.EPERM);
+			return;
+		}
+		target.pgid = want;
+		cb(0);
+	}
+
+	getpgid(task: ITask, pid: number, cb: (err: number, pgid: number) => void): void {
+		if (pid === 0)
+			return cb(0, (<Task>task).pgid);
+		if (!(pid in this.tasks))
+			return cb(-constants.ESRCH, 0);
+		cb(0, this.tasks[pid].pgid);
+	}
+
+	getpgrp(task: ITask): number {
+		return (<Task>task).pgid;
+	}
+
 	// ---- /proc/ps and /proc/kill -------------------------------
 
 	/** "pid ppid state args" lines, one per process. */
@@ -1925,7 +2172,7 @@ export class Kernel implements IKernel {
 			if (!t)
 				continue;
 			let parent = t.parent ? t.parent.pid : 0;
-			out.push(t.pid + ' ' + parent + ' ' + taskStateName(t.state) + ' ' + taskCommandLine(t));
+			out.push(t.pid + ' ' + parent + ' ' + t.pgid + ' ' + taskStateName(t.state) + ' ' + taskCommandLine(t));
 		}
 		return out.join('\n') + (out.length ? '\n' : '');
 	}
@@ -2053,6 +2300,25 @@ export class Kernel implements IKernel {
 	 * terminal, falling back to the shell.  '^C' goes through here.
 	 */
 	signalForeground(sig: number): void {
+		// The terminal knows which group owns it (tcsetpgrp).  Use
+		// that when it points at a real, non-shell group: that is
+		// what makes ^C/^Z behave like a real tty.
+		let fgPgid = this.tty.pgrp;
+		let shell = (this.ttyShellPid in this.tasks) ? this.tasks[this.ttyShellPid] : null;
+		if (fgPgid && shell && fgPgid !== shell.pgid) {
+			if (sig === 2 || sig === 3) {
+				this.tty.interruptReader();
+				this.deliverSignalToGroup(fgPgid, sig);
+				this.armGroupInterruptFallback(fgPgid, sig);
+				return;
+			}
+			if (this.deliverSignalToGroup(fgPgid, sig)) {
+				if (sig === 20)
+					this.ttyFgPid = this.ttyShellPid;
+				return;
+			}
+		}
+
 		let target = this.ttyFgPid;
 		if (!target || !(target in this.tasks))
 			target = this.ttyShellPid;
@@ -2095,14 +2361,7 @@ export class Kernel implements IKernel {
 		// handlers, and an emterpreted process may be parked in a
 		// blocking syscall that will never resume.  Make sure ^C
 		// actually stops the foreground job.
-		if (sig === 2 /* SIGINT */ || sig === 3 /* SIGQUIT */ || sig === 20 /* SIGTSTP */) {
-			setTimeout(() => {
-				let t = this.tasks[target];
-				if (t && t.state !== TaskState.Zombie) {
-					this.exit(t, -sig);
-				}
-			}, 400);
-		}
+		this.armInterruptFallback(task, sig);
 	}
 
 	/**
@@ -2133,6 +2392,10 @@ export class Kernel implements IKernel {
 			let t = this.tasks[pid];
 			this.ttyShellPid = pid;
 			this.ttyFgPid = pid;
+			// the login shell starts in the bootstrap group, in the
+			// foreground: this is what setjobctl() checks for
+			t.pgid = BOOTSTRAP_PGRP;
+			this.tty.pgrp = t.pgid;
 			this.onWedged = (wpid: number) => {
 				if (wpid !== pid) return;
 				// give the UI a chance to restart the session
@@ -2454,8 +2717,7 @@ export class Kernel implements IKernel {
 		this.tasks[pid] = task;
 
 		// a process that gets the terminal becomes the foreground
-		// process (this is the closest thing we have to a process
-		// group without job control)
+		// process unless job control moved it to a background group
 		if (files[0] && isTtyFile(files[0]))
 			this.ttyFgPid = pid;
 	}
@@ -2500,6 +2762,9 @@ export enum TaskState {
 	Running,
 	Interruptable,
 	Zombie,
+	// a job control stop (SIGTSTP/SIGSTOP): the worker is alive but
+	// the process is not scheduled and its parent is told about it
+	Stopped,
 }
 
 // https://stackoverflow.com/questions/728360/most-elegant-way-to-clone-a-javascript-object
@@ -2555,6 +2820,17 @@ export class Task implements ITask {
 
 	priority: number;
 
+	// POSIX process group.  Inherited from the parent; setpgid(2) can
+	// move a process (or a child, before it execs) into another group.
+	pgid: number;
+
+	// signal that stopped the process (valid when state is Stopped)
+	stopSignal: number = 0;
+
+	// a stopped child is reported to wait(2) exactly once; without
+	// this, a parent that drains with WNOHANG spins forever
+	stopReported: boolean = false;
+
 	private msgIdSeq: number = 1;
 	private onRunnable: (err: number, pid: number) => void;
 
@@ -2587,6 +2863,10 @@ export class Task implements ITask {
 		}
 
 		this.files = files;
+
+		// a new process joins its parent's group (POSIX); a process
+		// with no parent becomes the leader of its own group
+		this.pgid = parent ? parent.pgid : pid;
 
 		this.blobUrl = blobUrl;
 		this.heap = heap;
@@ -2882,39 +3162,82 @@ export class Task implements ITask {
 	}
 
 	wait4(pid: number, options: number, cb: (pid: number, wstatus?: number, rusage?: any) => void): void {
-		if (pid < -1) {
-			console.log('TODO: wait4 with pid < -1');
-			cb(-constants.ECHILD);
-		}
-		if (options) {
-			console.log('TODO: non-zero options');
-		}
+		// POSIX status encoding: WIFEXITED / WIFSIGNALED / WIFSTOPPED
+		// A negative code means "killed by -code": encode it the way a
+		// real kernel does, so the shell can say "Terminated" and set
+		// $? to 128+signal.
+		let exited = (code: number): number =>
+			code < 0 ? ((-code) & 0x7f) : ((code & 0xff) << 8);
+		let stopped = (sig: number): number => ((sig & 0xff) << 8) | 0x7f;
+		let continued = (): number => 0xffff;
 
-		for (let i = 0; i < this.children.length; i++) {
-			let child = this.children[i];
-			if (pid !== -1 && pid !== 0 && child.pid !== pid)
-				continue;
-			// we have a child that matches, but it is still
-			// alive.  Sleep until the child meets its maker.
-			if (child.state !== TaskState.Zombie) {
-				this.waitQueue.push([pid, options, cb]);
-				return;
+		if (flag('__WAIT_DEBUG', false))
+			console.log('[wait4] pid=' + pid + ' options=' + options + ' children=' +
+				this.children.map((c) => c.pid + ':' + c.state).join(','));
+		let wantsStopped = (options & 2) !== 0;    // WUNTRACED
+		let wantsContinued = (options & 8) !== 0;  // WCONTINUED
+		let nohang = (options & 1) !== 0;          // WNOHANG
+
+		let tryOnce = (): boolean => {
+			for (let i = 0; i < this.children.length; i++) {
+				let child = this.children[i];
+				if (pid !== -1 && pid !== 0 && child.pid !== pid)
+					continue;
+
+				if (child.state === TaskState.Zombie) {
+					let status = exited(child.exitCode);
+					// reap the zombie before telling the parent
+					this.kernel.wait(child.pid);
+					this.children.splice(i, 1);
+					cb(child.pid, status, null);
+					return true;
+				}
+
+				if (child.state === TaskState.Stopped) {
+					// report the stop once, and keep the child around:
+					// it can be continued later
+					if (wantsStopped && !child.stopReported) {
+						child.stopReported = true;
+						cb(child.pid, stopped(child.stopSignal), null);
+						return true;
+					}
+					continue;
+				}
 			}
-			// at this point, we have a zombie that matches our filter.
-			// Encode a normal exit the way POSIX does -- status in the
-			// high byte -- otherwise a shell sees WIFSIGNALED and
-			// reports things like "Hangup" for `exit(1)`.
-			let wstatus = (child.exitCode & 0xff) << 8;
-			cb(child.pid, wstatus, null);
-			// reap the zombie!
-			this.kernel.wait(child.pid);
-			this.children.splice(i, 1);
+			return false;
+		};
+
+		if (tryOnce())
+			return;
+
+		// nothing to report right now
+		if (nohang) {
+			cb(0, 0, null);
 			return;
 		}
 
-		// no children match what the process wants to wait for,
-		// so return ECHILD immediately
-		cb(-constants.ECHILD);
+		if (!this.children.length) {
+			cb(-constants.ECHILD);
+			return;
+		}
+
+		this.waitQueue.push([pid, options, cb]);
+	}
+
+
+	childStopped(pid: number, sig: number): void {
+		// wake up anyone in wait4() so they can see WIFSTOPPED
+		let queue = this.waitQueue;
+		this.waitQueue = [];
+		for (let i = 0; i < queue.length; i++)
+			this.wait4.apply(this, queue[i]);
+	}
+
+	childContinued(pid: number): void {
+		let queue = this.waitQueue;
+		this.waitQueue = [];
+		for (let i = 0; i < queue.length; i++)
+			this.wait4.apply(this, queue[i]);
 	}
 
 	childDied(pid: number, code: number): void {
@@ -3171,6 +3494,7 @@ function taskStateName(state: number): string {
 		case TaskState.Running: return 'running';
 		case TaskState.Interruptable: return 'waiting';
 		case TaskState.Zombie: return 'zombie';
+		case TaskState.Stopped: return 'stopped';
 	}
 	return 'unknown';
 }
