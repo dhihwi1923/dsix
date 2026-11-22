@@ -123,9 +123,10 @@ function startShell(info, user) {
 		process.stdout.write('\nlogin: cannot start ' + info.shell + ': ' + e + '\n');
 		process.exit(1);
 	});
-	child.on('exit', function () {
-		// hand over to a fresh login (the front-end restarts us)
-		process.exit(0);
+	child.on('exit', function (code, signal) {
+		// a clean shell exit hands over to a fresh login; an abnormal one
+		// propagates so the front-end can show the recovery path
+		process.exit(code === 0 ? 0 : (code === undefined || code === null ? 1 : code));
 	});
 }
 

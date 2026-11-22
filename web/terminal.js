@@ -47,6 +47,7 @@
   }
 
   let kernel = null;
+  let autoUser = null;
   let shellPid = 0;
   // keystrokes typed before the shell prints its prompt are queued,
   // otherwise they race with the prompt and interleave badly
@@ -657,21 +658,28 @@
 
     // the terminal is fed its input from the kernel, so dash sees a
     // real controlling terminal and comes up in interactive mode
-    let autoUser = null;
+    // test/automation hook: ?user=NAME logs in without the prompt, and
+    // every later session (login restarts after a shell dies) does too
     try { autoUser = new URLSearchParams(location.search).get('user'); } catch (e) {}
-    if (autoUser) {
-      // test/automation hook: log this user in without the prompt
-      kernel.fs.writeFile('/tmp/.autologin', autoUser, function () {
-        startShellProcess();
-      });
-      return;
-    }
     startShellProcess();
   }
 
   function startShellProcess() {
     shellPid = 0;
-    kernel.systemTty('/bin/login', function (pid, code) {
+    // ?user=NAME: write the one-shot marker before every session so that
+    // a restart (login exits) logs the same user straight back in
+    if (autoUser) {
+      const user = autoUser;
+      kernel.fs.writeFile('/tmp/.autologin', user, function () {
+        kernel.systemTty('/bin/login', attachSession);
+      });
+      return;
+    }
+    kernel.systemTty('/bin/login', attachSession);
+  }
+
+  function attachSession(pid, code) {
+
       // login hands the terminal to the shell it spawns; when that shell is
       // still running, login exiting is not the end of the session.  Once
       // the shell is gone too, this really is the end -- start a new login.
@@ -701,7 +709,6 @@
         setStatus('on', '已恢复 — 浏览器内的 POSIX 环境');
         startShellProcess();
       }, 300);
-    });
   }
 
   const clearBtn = document.getElementById('btn-clear');
