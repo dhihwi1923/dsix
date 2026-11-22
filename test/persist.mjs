@@ -56,6 +56,15 @@ check(!/keep\.txt/.test(await screen()), '删除也会被持久化');
 // overlay probes a path that only exists in the writable layer.  It is
 // internal to BrowserFS and does not affect the restored file, so ignore
 // exactly that message.
+// /usr/local is the writable part of the system tree: it must be
+// snapshotted, and restored programs must still be executable
+await run('cp /usr/bin/hello-w /usr/local/bin/persisted-tool');
+await page.waitForTimeout(1500);
+await boot();
+await run('ls /usr/local/bin');
+check(/persisted-tool/.test(await screen()), '/usr/local/bin 的内容被持久化');
+check(await run('persisted-tool'), '恢复后仍可直接执行');
+
 // durability: a reload that happens immediately after the write must not
 // lose it (the 400 ms IndexedDB debounce has not run yet -- the
 // synchronous localStorage mirror is what covers that window)

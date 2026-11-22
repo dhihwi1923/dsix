@@ -115,6 +115,16 @@ replaceOnce(
 }`,
   'createFromArrayBuffer');
 
+// 4. PATH lookup: the kernel reports a failed open() as a BrowserFS
+//    ApiError ({errno:-2}), not as the bare number node's spawn compares
+//    against, so the "try the next PATH entry" branch was never taken.
+//    With PATH=/usr/bin it never mattered (first entry hit); with
+//    /usr/local/bin in front, `time sleep` became "not found".
+replaceOnce(
+  `                if (err === -ENOENT && cmds.length) {`,
+  `                if (cmds.length && (err === -ENOENT || (err && (err.code === 'ENOENT' || Math.abs(err.errno) === ENOENT)))) {`,
+  'spawn PATH retry');
+
 // A malformed patch must fail the build, not the browser.
 try {
   new Function(src);

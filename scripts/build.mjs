@@ -73,7 +73,8 @@ if (!kernelSrc.includes('window.Boot = Boot')) {
 // ---------------------------------------------------------------- userland
 log('assembling root filesystem');
 const fsRoot = path.join(dist, 'fs');
-for (const d of ['bin', 'boot', 'dev', 'etc', 'home/browsix', 'tmp', 'usr/bin'])
+for (const d of ['bin', 'boot', 'dev', 'etc', 'home/browsix', 'tmp', 'usr/bin',
+                 'usr/local/bin', 'usr/local/lib', 'usr/local/share'])
   fs.mkdirSync(path.join(fsRoot, d), { recursive: true });
 
 // /bin/sh and /usr/bin/sh: the emscripten dash build.  It needs a

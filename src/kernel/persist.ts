@@ -54,10 +54,22 @@ function depth(p: string): number {
  * It is an in-memory hash map, so this is cheap. */
 // The merged view includes the read-only system tree (7 MB of sh/node/wasm
 // tools); only user-writable areas are worth persisting.
-const SKIP = { '/proc': 1, '/dev': 1, '/usr': 1, '/bin': 1, '/boot': 1 };
+const SKIP = { '/proc': 1, '/dev': 1, '/bin': 1, '/boot': 1 };
+
+/** /usr is the read-only system tree, but /usr/local belongs to the user. */
+function skipPath(path: string): boolean {
+	if (SKIP[path])
+		return true;
+	if (path === '/usr')
+		return false;                       // must descend to find local
+	if (path.indexOf('/usr/') === 0 &&
+	    path !== '/usr/local' && path.indexOf('/usr/local/') !== 0)
+		return true;
+	return false;
+}
 
 function walkSync(fs: any, path: string, out: PersistEntry[]): void {
-	if (SKIP[path])
+	if (skipPath(path))
 		return;
 	let names: string[] = [];
 	try {
@@ -75,7 +87,7 @@ function walkSync(fs: any, path: string, out: PersistEntry[]): void {
 			continue;
 		}
 		if (st.isDirectory()) {
-			if (!SKIP[p]) {
+			if (!skipPath(p)) {
 				out.push({ path: p, dir: true });
 				walkSync(fs, p, out);
 			}

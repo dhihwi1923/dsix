@@ -1901,7 +1901,7 @@ function defaultEnvironment(): string[] {
 		'USER=browsix',
 		'HOSTNAME=browsix',
 		'TERM=xterm-256color',
-		'PATH=/usr/bin',
+		'PATH=/usr/local/bin:/usr/bin:/bin',
 		'LANG=en_US.UTF-8',
 		'LC_ALL=en_US.UTF-8',
 		'HOME=/home/browsix',

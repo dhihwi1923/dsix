@@ -49,6 +49,26 @@ uid/gid 存进 `Task`，`/proc/<pid>/status` 读的就是它，`id`/`whoami` 也
 - 每秒轮询一次，`mkdir`/`touch`/上传/持久化恢复出来的文件都会自动出现
 - `overlay` 内部的 `.deletedFiles.log` 会被隐藏
 
+## /usr/local
+
+`/usr/local`（`bin`、`lib`、`share`）是属于用户的可写系统目录：
+
+```
+# cp /usr/bin/hello-w /usr/local/bin/mytool
+# mytool
+hello, world
+```
+
+- `PATH=/usr/local/bin:/usr/bin:/bin`，所以放进去的脚本/程序**直接按名字就能跑**
+- 它的内容**参与持久化**（`/usr`、`/bin`、`/boot` 的其余部分仍然跳过——那是只读系统树）
+- 刷新后仍在，直接执行
+
+顺带修了一个 PATH 查找的 bug：browser-node 的 `spawn` 用 `err === -ENOENT`
+判断"换下一个 PATH 目录重试"，但内核返回的是 `{errno: 2, code: 'ENOENT'}`
+对象，条件永远不成立。以前 `PATH` 只有一个 `/usr/bin`，第一个候选就命中所以
+没人发现；`/usr/local/bin` 排到前面之后，`time sleep` 就变成了
+`time: sleep: not found`。
+
 ## 上传文件
 
 把文件拖到窗口里，或者点顶栏「上传」。**拖放位置决定目标目录**：
