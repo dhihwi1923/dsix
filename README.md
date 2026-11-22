@@ -250,7 +250,7 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
   `uniq -cdu`、`tr -ds`、`diff`、`head/tail/wc`
 - ✅ 文件工具：`ls -la`（长格式）、`cp mv rm mkdir rmdir touch stat`、`du`、`df`、
   `basename dirname realpath`、`md5sum sha1sum`
-- ✅ 实用工具：`env which date sleep seq id whoami uname hostname stty clear help`
+- ✅ 实用工具：`env which date time sleep seq id whoami uname hostname stty clear help`
 - ✅ 大文件管道字节精确（561294 字节经 1 跳、2 跳管道后仍然一致）
 - ✅ 前台任务 `^C` 中断，退出码 127/130/141 正确
 

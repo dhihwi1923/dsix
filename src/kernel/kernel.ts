@@ -3506,9 +3506,13 @@ export class Task implements ITask {
 		for (let i = 0; i < this.children.length; i++) {
 			let child = this.children[i];
 			child.parent = this.parent;
-			// if our process was careless and left zombies
-			// hanging around, deal with that now.
-			if (!child.parent && child.state === TaskState.Zombie)
+			// A child that is already a zombie can never be waited
+			// for again: the new parent (the shell) only waits for
+			// processes it forked itself, so the entry would sit in
+			// the process table forever.  `time ls` leaves exactly
+			// this behind -- it forks ls, sees it exit through the
+			// SIGCHLD path and exits without calling wait4.
+			if (child.state === TaskState.Zombie)
 				this.kernel.wait(child.pid);
 		}
 

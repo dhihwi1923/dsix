@@ -27,7 +27,7 @@ w('    md5sum  sha1sum\n');
 w('  processes\n');
 w('    ps  kill  sleep  xargs  exec\n');
 w('  system\n');
-w('    env  which  date  uname  hostname  whoami  id  stty  seq  yes  clear\n');
+w('    env  which  date  time  uname  hostname  whoami  id  stty  seq  yes  clear\n');
 w('\n');
 w('  keyboard\n');
 w('    Tab             complete commands and paths\n');

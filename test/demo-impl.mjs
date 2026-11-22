@@ -1,7 +1,7 @@
 // Demo: what the executables in this system actually are.
-//   /bin/sh          -> Emscripten output (C compiled to JS)
-//   /usr/bin/node    -> browser-node runtime (JS)
-//   /usr/bin/ls etc. -> shebang + JavaScript, run by browser-node
+//   /bin/sh        -> Emscripten output (C compiled to JS)
+//   /usr/bin/node  -> browser-node, a node.js-compatible runtime (JS)
+//   /usr/bin/ls    -> shebang + plain JavaScript, run by browser-node
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1080, height: 680 } });
@@ -17,9 +17,9 @@ await wait(/^#\s?$/m, 20000);
 const cmds = [
   'clear',
   'ls -l /bin/sh /usr/bin/node /usr/bin/ls',
-  'cut -c1-74 /bin/sh',
-  'cut -c1-74 /usr/bin/node',
+  'cut -c1-72 /bin/sh | head -5',
   'head -3 /usr/bin/ls',
+  'cut -c1-72 /usr/bin/node | head -2',
 ];
 for (const c of cmds) {
   await page.keyboard.type(c, { delay: 5 });
