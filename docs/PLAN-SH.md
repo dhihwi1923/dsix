@@ -262,11 +262,21 @@ echo alive           # 永远不执行
 | 8.5 | `^Z` / `fg %n` / `bg %n` / `jobs` / `kill %n` 全链路 | ✅ `test/jobs.mjs` 19 项 |
 | 8.6 | 退出时给后台任务发 `SIGHUP` | 🟡 未做（关页面时 worker 随页面销毁） |
 
-### M9 用户态补齐 —— 🟡 大部分完成
+### M9 用户态补齐 —— ✅ 已完成（除 `ln`）
 
-已完成：`env which date sleep seq tr tail(重写) id whoami ps kill stty`（`test/tools.mjs` 12 项）。
-`ps`/`kill` 需要内核提供视角，于是新增 `/proc/ps`（进程表快照）与 `/proc/kill`（写 "pid SIG"）。
-剩下：`sed`（精简）、`df`/`du`、`tee` 复核。
+已完成（`test/m9.mjs` 32 项）：
+
+| 类别 | 工具 |
+|---|---|
+| 文本 | `grep -ivnclq`、`sed`（s///g、Np、Nd、正则/范围地址、-n）、`sort -rnu`、`cut -d/-c`、`uniq -cdu`、`tr -ds`、`diff`、`head`/`tail`/`wc` |
+| 文件 | `ls -la`（长格式）、`cp`、`mv`（无 rename(2)，走 copy+unlink）、`du`、`df`、`basename`、`dirname`、`realpath`、`md5sum` |
+| 进程 | `ps`（`/proc/ps`，含 PGID 与 stopped）、`kill`（`/proc/kill`） |
+
+**`ln` 是唯一没做成的**：内核只有 `readlink` 没有 `symlink(2)`，browser-node 也没有
+`binding.symlink`。现在它会明确报 "not supported" 而不是抛异常。要补需要两处一起改。
+
+顺带发现并修掉的：上游 `grep` 只认 `-h`（`-c`/`-i`/`-v` 全废）、上游 `sort` 把 `-r`
+当文件名、上游 `ls -l` 根本不输出长格式、`fs.rename` 的 binding 缺失导致 `mv` 崩溃。
 
 ### M10 一致性与 CI（2~3 人日）
 

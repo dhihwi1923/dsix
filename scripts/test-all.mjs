@@ -13,6 +13,7 @@ const suites = [
   ['termios',     'termios：stty / 回显 / raw'],
   ['tools',       '用户态工具：ps/kill/env/which/date/seq/tr/tail'],
   ['jobs',        '作业控制：^Z / jobs / bg / fg / kill %n'],
+  ['m9',          '扩展用户态：grep/sed/sort/cut/uniq/diff/du/df/mv/md5sum'],
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 
