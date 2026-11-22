@@ -1,10 +1,10 @@
-// Uploading files from the host into the browser filesystem (drag & drop
-// and the toolbar button both end up in the same code path).
+// Uploading files from the host: terminal drops use the tree's last
+// expanded directory, and nothing is echoed into the terminal.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
+const page = await browser.newPage({ viewport: { width: 1180, height: 720 } });
 const errors = [];
-page.on('pageerror', e => errors.push(e.message));
+page.on('pageerror', e => { if (!/value is out of bounds/.test(e.message)) errors.push(e.message); });
 await page.goto(process.argv[2] || 'http://127.0.0.1:8099/');
 await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 
@@ -26,34 +26,46 @@ async function run(cmd, t = 20000) {
   }
   return false;
 }
+const toast = () => page.evaluate(() => document.getElementById('tree-toast').textContent);
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
 
 await wait(/^#\s?$/m, 20000);
+await page.waitForTimeout(1000);
 
-async function drop(name, text) {
-  await page.evaluate(([n, t]) => {
+async function dropOn(selector, name, text) {
+  await page.evaluate(([sel, n, t]) => {
     const bytes = new TextEncoder().encode(t);
-    const file = new File([bytes], n, { type: 'text/plain' });
     const dt = new DataTransfer();
-    dt.items.add(file);
-    document.getElementById('term').dispatchEvent(
-      new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-  }, [name, text]);
-  await page.waitForTimeout(600);
+    dt.items.add(new File([bytes], n, { type: 'text/plain' }));
+    const el = document.querySelector(sel);
+    for (const type of ['dragover', 'drop'])
+      el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, [selector, name, text]);
+  await page.waitForTimeout(800);
 }
 
-await run('cd /home/browsix');
-await drop('up.txt', 'hello upload\n');
-check(await wait(/已上传 \/home\/browsix\/up\.txt/, 8000), '拖拽上传并报告路径');
-await run('cat up.txt');
-check(/hello upload/.test(await screen()), '上传的文件能被 cat 读出');
-await run('ls -l up.txt');
-check(/13 2026/.test(await screen()) || /\b13\b/.test(await screen()), 'ls -l 能看到上传文件的大小');
-await drop('two.txt', 'second\n');
-await run('md5sum up.txt two.txt');
-check(await wait(/two\.txt/, 8000), '多个文件可依次上传');
-check(await run('cat two.txt'), '第二个上传的文件可读');
+// drop on the terminal -> the directory the tree expanded last
+await dropOn('#term', 'up.txt', 'hello upload\n');
+check((await toast()).includes('已上传') && (await toast()).includes('/home/browsix'), '终端拖拽落到最后展开的目录');
+check(await run('cat /home/browsix/up.txt'), '文件可读');
+check(/hello upload/.test(await screen()), '内容正确');
+check(!/已上传/.test(await screen()), '终端没有回显上传信息');
+
+// one more file, same target
+await dropOn('#term', 'two.txt', 'second\n');
+check(await run('cat /home/browsix/two.txt'), '第二个文件也可读');
+
+// binary safety: bytes survive
+await page.evaluate(() => {
+  const dt = new DataTransfer();
+  dt.items.add(new File([new Uint8Array([0, 1, 2, 250, 255])], 'bin.dat', { type: 'application/octet-stream' }));
+  document.getElementById('term').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+});
+await page.waitForTimeout(800);
+check(await run('wc -c /home/browsix/bin.dat'), '二进制文件按字节写入');
+check(/^\s*5$/m.test(await screen()), '大小是 5 字节');
+
 await run('echo still-alive');
 check(/still-alive/.test(await screen()), '上传后 shell 正常');
 check(errors.length === 0, '无未捕获页面错误');

@@ -79,56 +79,66 @@
   }
 
   // ---------------------------------------------------------- uploads
-  // The root filesystem is served read-only over XHR with an in-memory
-  // overlay, so writing a file from the page is just kernel.fs.writeFile.
-  // Files land in the shell's current directory (which is what a user
-  // expects from "upload"), or /home/browsix before the shell exists.
-  function uploadDir() {
-    try {
-      const t = kernel && kernel.tasks[kernel.ttyShellPid];
-      if (t && t.cwd) return t.cwd;
-    } catch (e) { /* fall through */ }
-    return '/home/browsix';
+  // Files are written through the overlay's kernel.fs.  There is no
+  // terminal echo: feedback goes to a toast over the terminal (and the
+  // tree refreshes), because mixing messages into the shell's output is
+  // confusing.
+  const MAX_UPLOAD = 16 * 1024 * 1024;   // the overlay is memory
+  // dropping on the terminal means "put it where the tree last expanded"
+  let lastTargetDir = '/home/browsix';
+
+  function toast(text, bad) {
+    const el = document.getElementById('tree-toast');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = bad ? '#f28b92' : '#a3e2b6';
+    el.style.borderColor = bad ? '#5a2f33' : '#2f4a3c';
+    el.style.background = bad ? '#3a2226' : '#22352b';
+    el.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { el.classList.remove('show'); }, 3200);
   }
 
-  function announce(text, color) {
-    term.write('\r\n\x1b[' + (color || '33') + 'm' + text + '\x1b[0m\r\n');
+  function joinPath(dir, name) {
+    if (!dir || dir === '/') return '/' + name;
+    return dir + '/' + name;
   }
 
-  const MAX_UPLOAD = 16 * 1024 * 1024;   // the overlay is memory, keep it sane
-
-  function uploadFiles(list) {
+  function uploadFiles(list, dir) {
     const files = Array.prototype.slice.call(list || []);
     if (!files.length) return;
-    if (!kernel) { announce('文件系统还没就绪，稍后重试', '31'); return; }
-    const dir = uploadDir();
-    let pending = files.length;
+    if (!kernel) { toast('文件系统还没就绪', true); return; }
+    const target = dir || lastTargetDir || '/';
+    let pending = files.length, ok = 0, failed = 0;
+
+    const finishOne = function (good, name, err) {
+      if (good) ok++; else { failed++; toast('上传失败 ' + name + ': ' + err, true); }
+      if (--pending > 0) return;
+      if (ok) {
+        toast('已上传 ' + ok + ' 个文件 → ' + target);
+        lastTreeSignature = '';       // the tree must show them now
+        renderTree();
+      }
+    };
+
     files.forEach(function (file) {
       if (file.size > MAX_UPLOAD) {
-        announce('跳过 ' + file.name + '（超过 16 MB）', '31');
-        if (--pending === 0) announce('上传结束', '32');
+        finishOne(false, file.name, '超过 16 MB');
         return;
       }
       const reader = new FileReader();
       reader.onload = function () {
         const bytes = new Uint8Array(reader.result);
-        const target = (dir === '/' ? '' : dir) + '/' + file.name;
-        // BrowserFS accepts a Uint8Array; a string would corrupt binaries
         try {
-          kernel.fs.writeFile(target, window.Buffer ? new window.Buffer(bytes) : bytes, function (err) {
-            if (err) announce('上传失败 ' + file.name + ': ' + err, '31');
-            else announce('已上传 ' + target + '  (' + file.size + ' 字节)', '32');
-            if (--pending === 0) announce('上传结束，可以 cat / 运行它了', '32');
-          });
+          kernel.fs.writeFile(joinPath(target, file.name),
+            window.Buffer ? new window.Buffer(bytes) : bytes, function (err) {
+              finishOne(!err, file.name, err);
+            });
         } catch (e) {
-          announce('上传失败 ' + file.name + ': ' + e, '31');
-          if (--pending === 0) announce('上传结束', '32');
+          finishOne(false, file.name, e);
         }
       };
-      reader.onerror = function () {
-        announce('读取失败 ' + file.name, '31');
-        if (--pending === 0) announce('上传结束', '32');
-      };
+      reader.onerror = function () { finishOne(false, file.name, '读取失败'); };
       reader.readAsArrayBuffer(file);
     });
   }
@@ -139,11 +149,11 @@
       input.click();
     });
     input.addEventListener('change', function () {
-      uploadFiles(input.value ? input.files : null);
+      uploadFiles(input.value ? input.files : null, lastTargetDir);
       input.value = '';
     });
 
-    // drag & drop onto the terminal
+    // drop on the terminal -> the directory the tree expanded last
     ['dragenter', 'dragover'].forEach(function (ev) {
       termEl.addEventListener(ev, function (e) {
         e.preventDefault();
@@ -162,38 +172,14 @@
       e.stopPropagation();
       termEl.classList.remove('dragover');
       const dt = e.dataTransfer;
-      if (dt && dt.files && dt.files.length) uploadFiles(dt.files);
+      if (dt && dt.files && dt.files.length) uploadFiles(dt.files, lastTargetDir);
     });
   }
 
-  // Best effort: IndexedDB writes are async, so this only helps when the
-  // browser grants us a moment; the 1.5 s periodic flush is the real one.
-  let flushTimer = 0;
-  function flushSoon() {
-    clearTimeout(flushTimer);
-    flushTimer = setTimeout(function () {
-      if (kernel && kernel.flushPersist) kernel.flushPersist();
-    }, 400);
+  function dirnameOf(path) {
+    const i = path.lastIndexOf('/');
+    return i <= 0 ? '/' : path.slice(0, i);
   }
-  window.addEventListener('pagehide', function () {
-    if (kernel && kernel.flushPersist) kernel.flushPersist();
-  });
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden' && kernel && kernel.flushPersist)
-      kernel.flushPersist();
-  });
-
-  // BrowserFS 0.5 throws inside its synchronous XHR layer when a stat()
-  // probes a path that only exists in the writable overlay (404 from the
-  // read-only tree, then it writes -1 into a byte buffer).  The stat has
-  // already failed by then and callers handle it, so the uncaught error is
-  // pure noise -- but it fires on every tree refresh, so swallow exactly
-  // that one.
-  window.addEventListener('error', function (ev) {
-    const msg = (ev && ev.message) || '';
-    if (/value is out of bounds/.test(msg) && /kernel\.js/.test((ev && ev.filename) || ''))
-      ev.preventDefault();
-  });
 
   // ------------------------------------------------------- file tree
   // A lazily expanded view of the mounted filesystem.  It reads through
@@ -244,6 +230,59 @@
     return out;
   }
 
+  // ------------------------------------------------------- preview
+  const previewEl = document.getElementById('tree-preview');
+  const previewName = document.getElementById('preview-name');
+  const previewMeta = document.getElementById('preview-meta');
+  const previewBody = document.getElementById('preview-body');
+  let selectedPath = '';
+  const PREVIEW_LIMIT = 64 * 1024;
+
+  function decodeBytes(buf, n) {
+    const u8 = new Uint8Array(n);
+    for (let i = 0; i < n; i++)
+      u8[i] = (typeof buf.readUInt8 === 'function' ? buf.readUInt8(i) : buf[i]) & 0xff;
+    return u8;
+  }
+
+  function showPreview(path, size) {
+    if (!kernel) return;
+    let buf;
+    try {
+      buf = kernel.fs.readFileSync(path);
+    } catch (e) {
+      previewBody.textContent = '(无法读取: ' + e + ')';
+      previewEl.classList.add('show');
+      return;
+    }
+    const total = Math.min(buf.length || 0, PREVIEW_LIMIT);
+    const bytes = decodeBytes(buf, total);
+    previewName.textContent = path;
+    let binary = false;
+    for (let i = 0; i < Math.min(bytes.length, 4096); i++)
+      if (bytes[i] === 0) { binary = true; break; }
+
+    if (binary) {
+      previewBody.textContent = '(二进制文件，' + humanSize(size || total) + '，不预览)';
+      previewMeta.textContent = humanSize(size || total);
+    } else {
+      let text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      const lines = text.split('\n');
+      const shown = lines.slice(0, 400).join('\n');
+      previewBody.textContent = shown;
+      previewMeta.textContent = humanSize(size || total) +
+        (lines.length > 400 ? ' · 前 400 行' : '');
+    }
+    previewEl.classList.add('show');
+  }
+  const previewClose = document.getElementById('btn-preview-close');
+  if (previewClose) previewClose.addEventListener('click', function () {
+    previewEl.classList.remove('show');
+    selectedPath = '';
+    lastTreeSignature = '';
+    renderTree();
+  });
+
   function renderTree() {
     if (!kernel) return;
     const rows = [];
@@ -274,6 +313,9 @@
       row.className = 'row ' + (n.dir ? 'dir' : 'file');
       row.style.paddingLeft = (8 + r.depth * 12) + 'px';
       row.title = n.path;
+      row.dataset.path = n.path;
+      row.dataset.dir = n.dir ? '1' : '0';
+      if (n.path === selectedPath) row.classList.add('sel');
       const tw = document.createElement('span');
       tw.className = 'tw';
       tw.textContent = n.dir ? (expanded.has(n.path) ? '▾' : '▸') : '';
@@ -289,14 +331,25 @@
       }
       row.addEventListener('click', function () {
         if (n.dir) {
-          if (expanded.has(n.path)) expanded.delete(n.path);
-          else expanded.add(n.path);
+          if (expanded.has(n.path)) {
+            expanded.delete(n.path);
+          } else {
+            expanded.add(n.path);
+            lastTargetDir = n.path;     // where a terminal drop lands
+          }
           saveTreeState();
-          lastTreeSignature = '';   // force re-render
+          lastTreeSignature = '';       // force re-render
           renderTree();
           return;
         }
-        // clicking a file types its path into the shell prompt
+        // single click previews, double click types the path
+        selectedPath = n.path;
+        showPreview(n.path, n.size);
+        lastTreeSignature = '';
+        renderTree();
+      });
+      row.addEventListener('dblclick', function () {
+        if (n.dir) return;
         if (kernel && inputReady) {
           kernel.input(n.path + ' ');
           term.focus();
@@ -306,6 +359,55 @@
     }
     treeListEl.replaceChildren(frag);
   }
+
+  // --------------------------------------------------- drop on the tree
+  let dropRow = null;
+
+  function targetForRow(row) {
+    if (!row) return '/';                       // blank area -> root
+    const path = row.dataset.path;
+    return row.dataset.dir === '1' ? path : dirnameOf(path);
+  }
+
+  function clearDropHighlight() {
+    if (dropRow) dropRow.classList.remove('drop-target');
+    dropRow = null;
+    treeListEl.classList.remove('drop-root');
+  }
+
+  treeListEl.addEventListener('dragover', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const row = e.target.closest ? e.target.closest('.row') : null;
+    if (row !== dropRow) {
+      clearDropHighlight();
+      dropRow = row;
+      if (row) row.classList.add('drop-target');
+      else treeListEl.classList.add('drop-root');
+    }
+  });
+  treeListEl.addEventListener('dragleave', function (e) {
+    if (e.target === treeListEl)
+      clearDropHighlight();
+  });
+  treeListEl.addEventListener('drop', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const row = e.target.closest ? e.target.closest('.row') : null;
+    const dir = targetForRow(row);
+    clearDropHighlight();
+    if (row && row.dataset.dir !== '1') {
+      // dropped on a file: land next to it, which is what people expect
+      expanded.add(dir);
+      saveTreeState();
+    } else if (row) {
+      expanded.add(dir);          // dropped on a directory: open it
+      saveTreeState();
+    }
+    lastTargetDir = dir;
+    const dt = e.dataTransfer;
+    if (dt && dt.files && dt.files.length) uploadFiles(dt.files, dir);
+  });
 
   function setTreeVisible(on) {
     treeVisible = on;
