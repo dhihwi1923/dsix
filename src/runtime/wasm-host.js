@@ -10,7 +10,6 @@
 (function (global) {
 	'use strict';
 
-	var HEAP_SIZE = __HEAP_SIZE__;
 	var STAGE = 65536;
 	var DATA = 64;              // staging area, after the wait word
 
@@ -57,7 +56,8 @@
 		global.postMessage(syncMsg);
 		Atomics.wait(s32, waitOff >> 2, 0);
 		Atomics.store(s32, waitOff >> 2, 0);
-		return Atomics.load(s32, (waitOff >> 2) + 1) | 0;
+		var _r = Atomics.load(s32, (waitOff >> 2) + 1) | 0;
+		return _r;
 	}
 
 	global.onmessage = onMessage;
@@ -149,14 +149,19 @@
 
 	wasi.fd_close = function (fd) { return toWasi(syscallSync(6, fd, 0, 0, 0, 0, 0)); };
 
-	wasi.fd_seek = function (fd, offLo, offHi, whence, out) {
+	wasi.fd_seek = function (fd, offset, whence, out) {
+		// real wasm passes the i64 offset as a BigInt (wasm2js splits it
+		// into two i32s, which is why the other host has a different
+		// signature).  Only small offsets matter here.
+		var off = (typeof offset === 'bigint') ? Number(offset) : offset;
+		var lo = off | 0;
+		var hi = Math.floor(off / 4294967296) | 0;
 		// the kernel writes the new offset into the staging area
-		var ret = syscallSync(140, fd, offHi, offLo, 8, whence, 0);
+		var ret = syscallSync(140, fd, hi, lo, 8, whence, 0);
 		if (ret < 0) return toWasi(ret);
-		// the kernel stores a 32-bit offset; sign-extend it for WASI's i64
-		var off = s32[2] | 0;
-		setU32(out, off >>> 0);
-		setU32(out + 4, off < 0 ? 0xffffffff : 0);
+		var got = s32[2] | 0;
+		setU32(out, got >>> 0);
+		setU32(out + 4, got < 0 ? 0xffffffff : 0);
 		return ESUCCESS;
 	};
 
@@ -168,12 +173,63 @@
 		return ESUCCESS;
 	};
 	wasi.fd_fdstat_set_flags = function () { return ESUCCESS; };
-	wasi.fd_prestat_get = function () { return EBADF; };
-	wasi.fd_prestat_dir_name = function () { return EBADF; };
+
+	// One preopened directory, fd 3 = "/".  wasi-libc resolves every
+	// path against a preopen, so without this open() fails before it
+	// ever reaches path_open.
+	var PREOPEN = 3;
+
+	wasi.fd_prestat_get = function (fd, out) {
+		if (fd !== PREOPEN) return EBADF;
+		heap8[out] = 0;            // preopentype: dir
+		setU32(out + 4, 1);        // name length: "/"
+		return ESUCCESS;
+	};
+	wasi.fd_prestat_dir_name = function (fd, path, len) {
+		if (fd !== PREOPEN) return EBADF;
+		heap8[path] = 0x2f;
+		return ESUCCESS;
+	};
+
+	function statToWasi(fd, out) {
+		var ret = syscallSync(197, fd, DATA, 0, 0, 0, 0);   // fstat64
+		if (ret < 0) return toWasi(ret);
+		var mode = s8[DATA + 16] | (s8[DATA + 17] << 8) | (s8[DATA + 18] << 16) | (s8[DATA + 19] << 24);
+		var sizeLo = s8[DATA + 48] | (s8[DATA + 49] << 8) | (s8[DATA + 50] << 16) | (s8[DATA + 51] << 24);
+		setU32(out, 0); setU32(out + 4, 0);
+		setU32(out + 8, 0); setU32(out + 12, 0);
+		heap8[out + 16] = fd < 3 ? 2 : ((mode & 0o170000) === 0o040000 ? 3 : 4);
+		setU32(out + 24, 1);
+		setU32(out + 32, sizeLo); setU32(out + 36, 0);
+		return ESUCCESS;
+	}
+
+	wasi.fd_filestat_get = statToWasi;
+
+	wasi.path_filestat_get = function (dirfd, flags, pathPtr, pathLen, out) {
+		var at = stagePath(pathPtr);
+		var ret = syscallSync(195, at, DATA + 512, 0, 0, 0, 0);   // stat64
+		if (ret < 0) return toWasi(ret);
+		var m = DATA + 512;
+		var mode = s8[m + 16] | (s8[m + 17] << 8) | (s8[m + 18] << 16) | (s8[m + 19] << 24);
+		var size = s8[m + 48] | (s8[m + 49] << 8) | (s8[m + 50] << 16) | (s8[m + 51] << 24);
+		setU32(out, 0); setU32(out + 4, 0);
+		setU32(out + 8, 0); setU32(out + 12, 0);
+		heap8[out + 16] = (mode & 0o170000) === 0o040000 ? 3 : 4;
+		setU32(out + 24, 1);
+		setU32(out + 32, size); setU32(out + 36, 0);
+		return ESUCCESS;
+	};
 
 	wasi.path_open = function (dirfd, dirflags, pathPtr, pathLen, oflags,
 		rightsBase, rightsInherit, fdflags, outFd) {
 		var at = stagePath(pathPtr);
+		if (dirfd === PREOPEN && heap8[pathPtr] !== 0x2f) {
+			// relative to "/": the kernel resolves against our cwd, so
+			// make it absolute or it would look in the wrong place
+			s8.copyWithin(DATA + 1, DATA, DATA + 1 + 400);
+			s8[DATA] = 0x2f;
+		}
 		var flags = 0;
 		if (oflags & 1) flags |= 64;
 		if (oflags & 2) flags |= 65536;
@@ -273,33 +329,64 @@
 	};
 
 	// ------------------------------------------------------------ start
-	var initDone = false;
+	// The module owns its memory (wasi-sdk exports it), so the views are
+	// created after instantiation and refreshed whenever it grows.
+	var instance = null;
+	var memBuf = null;
+
+	function refresh() {
+		if (!instance) return;
+		var b = instance.exports.memory.buffer;
+		if (b !== memBuf) {
+			memBuf = b;
+			heap8 = new Uint8Array(b);
+		}
+	}
+
+	// every WASI call starts with a (cheap) view refresh
+	Object.keys(wasi).forEach(function (k) {
+		var fn = wasi[k];
+		wasi[k] = function () {
+			refresh();
+			return fn.apply(null, arguments);
+		};
+	});
 
 	function start() {
 		var bin = Uint8Array.from(atob(__WASM_B64__), function (c) { return c.charCodeAt(0); });
 		var mod = new WebAssembly.Module(bin);
-		memory = new WebAssembly.Memory({ initial: HEAP_SIZE / 65536, maximum: HEAP_SIZE / 65536 });
-		heap8 = new Uint8Array(memory.buffer);
-		var inst = new WebAssembly.Instance(mod, {
+		instance = new WebAssembly.Instance(mod, {
 			env: {
-				memory: memory,
 				abort: function () { syscallSync(252, 134, 0, 0, 0, 0, 0); },
-				emscripten_resize_heap: function () { return 0; },
 			},
 			wasi_snapshot_preview1: wasi,
 		});
-		var e = inst.exports;
-		if (typeof e._start === 'function') e._start();
-		else if (typeof e.main === 'function') e.main(0, 0, 0);
-		else syscallSync(252, 1, 0, 0, 0, 0, 0);
+		memory = instance.exports.memory;
+		refresh();
+		// fd 3 is our preopened directory in WASI's numbering, but the
+		// kernel hands out 3 to the first open().  Park a /dev/null there
+		// so real files start at 4 and the two never collide.
+		var nullPath = '/dev/null';
+		for (var i = 0; i < nullPath.length; i++) s8[DATA + i] = nullPath.charCodeAt(i);
+		s8[DATA + nullPath.length] = 0;
+		syscallSync(5, DATA, 0, 0, 0, 0, 0);
+		var e = instance.exports;
+		var code = 0;
+		if (typeof e._start === 'function')
+			e._start();
+		else if (typeof e._initialize === 'function')
+			e._initialize();
+		else
+			code = 1;
+		// wasi-libc's _start may return instead of calling proc_exit, so
+		// the host ends the process itself; otherwise the shell waits
+		// for a child that never exits.
+		wasi.proc_exit(code);
 	}
 
 	signalHandlers['init'] = [function (data) {
 		argv = (data.args[0] || ['a.out']).slice();
 		env = data.args[1] || {};
-		initDone = true;
-		// heap8 does not exist yet (the module is instantiated after we
-		// know the mode), so args are marshalled later, on demand
 		syscallAsync(function () { start(); }, 'personality', [0x80, sab, waitOff]);
 	}];
 })(typeof self !== 'undefined' ? self : globalThis);

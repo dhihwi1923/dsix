@@ -310,10 +310,36 @@ WASI 函数照旧落到底层同步 syscall。模块内存是**私有**的，所
 64 KiB SharedArrayBuffer 做中转 —— 想要零拷贝就得用 shared memory 导入，
 那要求整个 sysroot 用 atomics 重编（`-pthread`），代价大于收益。
 
-**wasm 目前只能做 stdio**：emscripten 的 standalone wasm 里 `fopen` 是空壳
-（没有 `path_open` 导入），所以 `cat-w /etc/passwd` 会报错。要补文件 I/O
-得换 wasi-sdk（`--target=wasm32-wasi` + wasi-libc），主机层里的
-`path_open`/`fd_prestat_*` 已经写好了，缺的是一个会调用它们的 libc。
+### C 工具（真 wasm，带文件 I/O）
+
+`src/c/*.c` 里有 13 个用 **wasi-sdk** 编译的工具，装成 `<name>-w`：
+
+| 工具 | wasm 大小 | JS 版 |
+|---|---|---|
+| `true-w` / `false-w` | 233 B | — |
+| `hello-w` | 27 KB | 84 KB |
+| `cat-w` | 32 KB | 3 KB（但依赖 563 KB 的 node 运行时） |
+| `wc-w` `head-w` `tail-w` `cut-w` `tr-w` `seq-w` | 28–37 KB | — |
+| `sort-w` `uniq-w` `cut-w` | 36–47 KB | — |
+| `grep-w` | 88 KB（含 POSIX regex） | — |
+
+装 wasi-sdk（我用的是 34.0，国内网络记得走镜像）：
+
+```bash
+curl -L -o wasi-sdk.tar.gz \
+  https://down.mxw.xx.kg/https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+tar xzf wasi-sdk.tar.gz -C ../toolchain
+npm run build      # 自动找 ../toolchain/wasi-sdk-*/bin/clang，或用 WASI_SDK= 指定
+```
+
+构建时 `scripts/build-wasm.mjs` 用 `clang --sysroot=.../wasi-sysroot -Os
+-Wl,--strip-all` 编译，把 `.wasm` 以 base64 内联进 `src/runtime/wasm-host.js`，
+生成一个自包含的可执行文件。与 JS 版的行为一致性由 `npm test` 的 `cwasm`
+套件保证（同一个命令跑两遍，用 `diff` 比对输出）。
+
+wasi-libc 的两个坑（都已在主机层处理）：i64 参数是 **BigInt**（不是拆成两个
+i32），以及 `_start` 可能直接 return 而不调用 `proc_exit` —— 不补这一步，
+shell 会一直等一个已经跑完的子进程。
 
 **限制**（都是真的，不是 TODO 措辞）：
 
