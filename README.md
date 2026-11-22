@@ -286,6 +286,8 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 - ✅ 文件工具：`ls -la`（长格式）、`cp mv rm mkdir rmdir touch stat`、`du`、`df`、
   `basename dirname realpath`、`md5sum sha1sum`
 - ✅ 实用工具：`env which date time sleep seq id whoami uname hostname stty clear help`
+- ✅ `uname -a` → `Browsix browsix 0.9.2-rb-<提交> <提交时间> wasm/js Browsix-Reborn`
+  （`-s -n -r -v -m -o` 单独可用；值由构建时生成的 `/etc/browsix-release` 提供）
 - ✅ **C 程序**：`hello-c`、`cat-c` 由 Emscripten 编成 JS 后作为普通进程运行（见下节）
 - ✅ **上传文件**：把本机文件拖进终端（或点「上传」），落到 shell 的当前目录
 - ✅ **持久存储**：写进文件系统的内容存在 IndexedDB 里，刷新后还在（顶栏「清空存储」可重置）

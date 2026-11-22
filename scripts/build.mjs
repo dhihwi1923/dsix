@@ -165,6 +165,23 @@ fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '\n  Browsix — a POSIX system in your browser\n\n' +
   '  Type "help" for a list of commands.\n\n');
 fs.writeFileSync(path.join(fsRoot, 'etc/hostname'), 'browsix\n');
+// git identity, so `uname -r/-v` name the revision this image was built
+// from
+let gitRev = 'unknown', gitTime = 'unknown';
+try {
+  gitRev = execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD']).toString().trim();
+} catch (e) { /* not a git checkout */ }
+try {
+  gitTime = execFileSync('git', ['-C', root, 'log', '-1', '--format=%cI']).toString().trim();
+} catch (e) { /* ignore */ }
+fs.writeFileSync(path.join(fsRoot, 'etc/browsix-release'),
+  'SYSNAME=Browsix\n' +
+  'NODENAME=browsix\n' +
+  'RELEASE=0.9.2-rb-' + gitRev + '\n' +
+  'VERSION=' + gitTime + '\n' +
+  'MACHINE=wasm/js\n' +
+  'OS=Browsix-Reborn\n');
+log('release: 0.9.2-rb-' + gitRev);
 fs.writeFileSync(path.join(fsRoot, 'etc/passwd'),
   'root:x:0:0:root:/root:/bin/sh\nbrowsix:x:1000:1000:Browsix:/home/browsix:/bin/sh\n');
 

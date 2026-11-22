@@ -59,6 +59,15 @@ check(await run('time no-such-cmd; echo "rc=$?"', /time: no-such-cmd: not found\
 await run('time true; ps');
 check(!/zombie/m.test(await screen()), 'time 的子进程被回收（无僵尸）');
 check(await run('printf "a\\nb\\nc\\n" > /tmp/t.txt; tail -2 /tmp/t.txt', /^b\nc$/m), 'tail -2');
+check(await run('uname', /Browsix\s*$/m), 'uname 默认只打印 sysname');
+check(await run('uname -s', /Browsix\s*$/m), 'uname -s');
+check(await run('uname -n', /browsix\s*$/m), 'uname -n 是主机名');
+check(await run('uname -r', /0\.9\.2-rb-[0-9a-f]+\s*$/m), 'uname -r 带提交号');
+check(await run('uname -v', /\d{4}-\d{2}-\d{2}T[0-9:]+[+-]\d{2}:\d{2}\s*$/m), 'uname -v 是提交时间戳');
+check(await run('uname -m', /wasm\/js\s*$/m), 'uname -m');
+check(await run('uname -o', /Browsix-Reborn\s*$/m), 'uname -o');
+check(await run('uname -a', /#?\s*Browsix browsix 0\.9\.2-rb-[0-9a-f]+ \S+ wasm\/js Browsix-Reborn\s*$/m), 'uname -a 六项齐全且顺序正确');
+check(await run('uname -sr', /#?\s*Browsix 0\.9\.2-rb-[0-9a-f]+\s*$/m), 'uname 可组合选项');
 check(await run('id', /uid=1000/), 'id');
 check(await run('whoami', /^browsix$/m), 'whoami');
 // kill: a background sleep, then kill it through /proc/kill.
