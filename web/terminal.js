@@ -236,50 +236,122 @@
   }
 
   // ------------------------------------------------------- preview
+  // Every file gets a preview of its first 8 KiB: text is decoded, anything
+  // with NUL bytes is shown as a hex dump instead of being refused.
   const previewEl = document.getElementById('tree-preview');
   const previewName = document.getElementById('preview-name');
   const previewMeta = document.getElementById('preview-meta');
   const previewBody = document.getElementById('preview-body');
+  const previewResizer = document.getElementById('preview-resizer');
   let selectedPath = '';
-  const PREVIEW_LIMIT = 64 * 1024;
+  const PREVIEW_BYTES = 8 * 1024;
+  const PREVIEW_MAX_LINES = 600;
 
-  function decodeBytes(buf, n) {
-    const u8 = new Uint8Array(n);
-    for (let i = 0; i < n; i++)
-      u8[i] = (typeof buf.readUInt8 === 'function' ? buf.readUInt8(i) : buf[i]) & 0xff;
-    return u8;
+  function byteAt(buf, i) {
+    return (typeof buf.readUInt8 === 'function' ? buf.readUInt8(i) : buf[i]) & 0xff;
+  }
+
+  // Read at most `n` bytes without slurping a 7 MB binary.
+  function readCapped(path, n) {
+    let fd = null;
+    try {
+      fd = kernel.fs.openSync(path, 'r');
+      const total = (kernel.fs.fstatSync(fd).size) || 0;
+      const want = Math.min(total, n);
+      const out = new Uint8Array(want);
+      const tmp = new window.Buffer(want);
+      let got = 0;
+      while (got < want) {
+        const chunk = kernel.fs.readSync(fd, tmp, got, want - got, got);
+        if (!chunk) break;
+        got += chunk;
+      }
+      for (let i = 0; i < got; i++)
+        out[i] = byteAt(tmp, i);
+      return { bytes: out.subarray(0, got), size: total };
+    } catch (e) {
+      /* fall back to a plain read below */
+    } finally {
+      if (fd !== null) {
+        try { kernel.fs.closeSync(fd); } catch (e) {}
+      }
+    }
+    try {
+      const buf = kernel.fs.readFileSync(path);
+      const total = buf.length || 0;
+      const want = Math.min(total, n);
+      const out = new Uint8Array(want);
+      for (let i = 0; i < want; i++) out[i] = byteAt(buf, i);
+      return { bytes: out, size: total };
+    } catch (e) {
+      return { error: e };
+    }
+  }
+
+  function isBinary(bytes) {
+    const n = Math.min(bytes.length, 4096);
+    for (let i = 0; i < n; i++) {
+      const b = bytes[i];
+      if (b === 0) return true;
+      if (b < 7 || (b > 13 && b < 32)) return true;
+    }
+    return false;
+  }
+
+  function hexDump(bytes) {
+    const lines = [];
+    for (let off = 0; off < bytes.length; off += 16) {
+      const end = Math.min(off + 16, bytes.length);
+      let hex = '';
+      let asc = '';
+      for (let i = 0; i < 16; i++) {
+        if (off + i < end) {
+          const b = bytes[off + i];
+          hex += (b < 16 ? '0' : '') + b.toString(16) + ' ';
+          asc += (b >= 32 && b < 127) ? String.fromCharCode(b) : '.';
+        } else {
+          hex += '   ';
+        }
+        if (i === 7) hex += ' ';
+      }
+      const pad = ('00000000' + off.toString(16)).slice(-8);
+      lines.push(pad + '  ' + hex + ' |' + asc + '|');
+    }
+    return lines.join('\n');
   }
 
   function showPreview(path, size) {
     if (!kernel) return;
-    let buf;
-    try {
-      buf = kernel.fs.readFileSync(path);
-    } catch (e) {
-      previewBody.textContent = '(无法读取: ' + e + ')';
+    const r = readCapped(path, PREVIEW_BYTES);
+    previewName.textContent = path;
+    if (r.error) {
+      previewBody.textContent = '(无法读取: ' + r.error + ')';
+      previewMeta.textContent = '';
       previewEl.classList.add('show');
       return;
     }
-    const total = Math.min(buf.length || 0, PREVIEW_LIMIT);
-    const bytes = decodeBytes(buf, total);
-    previewName.textContent = path;
-    let binary = false;
-    for (let i = 0; i < Math.min(bytes.length, 4096); i++)
-      if (bytes[i] === 0) { binary = true; break; }
+    const bytes = r.bytes;
+    const total = r.size || size || bytes.length;
+    const truncated = total > bytes.length;
+    const suffix = truncated ? ' · 前 ' + Math.round(bytes.length / 1024) + 'KB' : '';
 
-    if (binary) {
-      previewBody.textContent = '(二进制文件，' + humanSize(size || total) + '，不预览)';
-      previewMeta.textContent = humanSize(size || total);
+    if (isBinary(bytes)) {
+      previewBody.textContent = hexDump(bytes);
+      previewMeta.textContent = humanSize(total) + ' · hex' + suffix;
     } else {
       let text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
       const lines = text.split('\n');
-      const shown = lines.slice(0, 400).join('\n');
-      previewBody.textContent = shown;
-      previewMeta.textContent = humanSize(size || total) +
-        (lines.length > 400 ? ' · 前 400 行' : '');
+      if (lines.length > PREVIEW_MAX_LINES) {
+        previewBody.textContent = lines.slice(0, PREVIEW_MAX_LINES).join('\n');
+        previewMeta.textContent = humanSize(total) + ' · 前 ' + PREVIEW_MAX_LINES + ' 行' + suffix;
+      } else {
+        previewBody.textContent = text;
+        previewMeta.textContent = humanSize(total) + suffix;
+      }
     }
     previewEl.classList.add('show');
   }
+
   const previewClose = document.getElementById('btn-preview-close');
   if (previewClose) previewClose.addEventListener('click', function () {
     previewEl.classList.remove('show');
@@ -287,6 +359,38 @@
     lastTreeSignature = '';
     renderTree();
   });
+
+  // ---- resizable preview -------------------------------------
+  const PREVIEW_H_KEY = 'browsix.previewH';
+  try {
+    const saved = Number(localStorage.getItem(PREVIEW_H_KEY));
+    if (saved > 60) previewEl.style.setProperty('--preview-h', saved + 'px');
+  } catch (e) {}
+
+  if (previewResizer) {
+    previewResizer.addEventListener('pointerdown', function (ev) {
+      ev.preventDefault();
+      const startY = ev.clientY;
+      const startH = previewEl.getBoundingClientRect().height;
+      const maxH = Math.max(120, treeEl.getBoundingClientRect().height * 0.85);
+      previewResizer.classList.add('dragging');
+      previewResizer.setPointerCapture(ev.pointerId);
+      const move = function (e2) {
+        const h = Math.min(maxH, Math.max(60, startH + (startY - e2.clientY)));
+        previewEl.style.setProperty('--preview-h', Math.round(h) + 'px');
+      };
+      const up = function (e2) {
+        previewResizer.classList.remove('dragging');
+        previewResizer.releasePointerCapture(ev.pointerId);
+        previewResizer.removeEventListener('pointermove', move);
+        previewResizer.removeEventListener('pointerup', up);
+        const h = Math.round(previewEl.getBoundingClientRect().height);
+        try { localStorage.setItem(PREVIEW_H_KEY, String(h)); } catch (err) {}
+      };
+      previewResizer.addEventListener('pointermove', move);
+      previewResizer.addEventListener('pointerup', up);
+    });
+  }
 
   function renderTree() {
     if (!kernel) return;

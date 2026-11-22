@@ -96,6 +96,46 @@ await page.evaluate(() => {
 await page.waitForTimeout(900);
 check((await page.evaluate(() => document.getElementById('tree-toast').textContent)).includes('→ /'), '拖到空白区落到根目录');
 
+// preview is capped at 8 KiB and shows a hex dump for binaries
+await page.evaluate(() => {
+  const fs = window.kernel.fs;
+  const big = new window.Buffer(20000);
+  for (let i = 0; i < 20000; i++) big.writeUInt8((i % 94) + 33, i);
+  fs.writeFileSync('/home/browsix/big.txt', big);
+  const bin = new window.Buffer(512);
+  for (let i = 0; i < 512; i++) bin.writeUInt8(i % 256, i);
+  fs.writeFileSync('/home/browsix/bin.dat', bin);
+});
+await page.waitForTimeout(1600);
+await page.evaluate(() => {
+  const r = document.querySelector('#tree-list .row[data-path="/home/browsix/big.txt"]');
+  if (r) r.click();
+});
+await page.waitForTimeout(600);
+check(/前 8KB/.test(await page.evaluate(() => document.getElementById('preview-meta').textContent)), '大文件只预览前 8KB');
+await page.evaluate(() => {
+  const r = document.querySelector('#tree-list .row[data-path="/home/browsix/bin.dat"]');
+  if (r) r.click();
+});
+await page.waitForTimeout(600);
+const binBody = await page.evaluate(() => document.getElementById('preview-body').textContent);
+check(/^[0-9a-f]{8}  [0-9a-f]{2} /m.test(binBody) && /\|/.test(binBody), '二进制文件显示 hex dump');
+check(/hex/.test(await page.evaluate(() => document.getElementById('preview-meta').textContent)), '二进制预览标注 hex');
+
+// the preview pane is resizable
+const before = await page.evaluate(() => Math.round(document.getElementById('tree-preview').getBoundingClientRect().height));
+const handle = await page.evaluate(() => {
+  const r = document.getElementById('preview-resizer').getBoundingClientRect();
+  return { x: r.x + 20, y: r.y + 3 };
+});
+await page.mouse.move(handle.x, handle.y);
+await page.mouse.down();
+await page.mouse.move(handle.x, handle.y - 100, { steps: 5 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+const after = await page.evaluate(() => Math.round(document.getElementById('tree-preview').getBoundingClientRect().height));
+check(after > before + 50, `拖动可调整预览高度（${before} → ${after}）`);
+
 // toggle
 await page.click('#btn-tree');
 await page.waitForTimeout(400);

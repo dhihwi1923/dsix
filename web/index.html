@@ -59,9 +59,15 @@
   #tree-list .row.drop-target { background: #2f4a3c; outline: 1px dashed #5fbf7f; outline-offset: -1px; cursor: copy; }
   #tree-list.drop-root { outline: 2px dashed #5fbf7f; outline-offset: -2px; cursor: copy; }
   #tree-preview {
-    flex: 0 0 auto; max-height: 46%; display: none; flex-direction: column;
-    border-top: 1px solid #2b3236; background: #171a1b;
+    flex: 0 0 auto; height: var(--preview-h, 220px); max-height: 72%;
+    display: none; flex-direction: column;
+    border-top: 1px solid #2b3236; background: #171a1b; position: relative;
   }
+  #preview-resizer {
+    height: 6px; margin-top: -3px; cursor: row-resize; flex: 0 0 auto;
+    background: transparent;
+  }
+  #preview-resizer:hover, #preview-resizer.dragging { background: #2f4a3c; }
   #tree-preview.show { display: flex; }
   #preview-head {
     display: flex; align-items: center; gap: 8px; padding: 4px 8px;
@@ -100,6 +106,7 @@
     <div id="tree-head"><span>文件</span><button id="btn-tree-refresh" title="刷新">⟳</button></div>
     <div id="tree-list"></div>
     <div id="tree-preview">
+      <div id="preview-resizer" title="拖动调整高度"></div>
       <div id="preview-head"><span id="preview-name">预览</span><span id="preview-meta"></span><button id="btn-preview-close" title="关闭预览">×</button></div>
       <pre id="preview-body"></pre>
     </div>
