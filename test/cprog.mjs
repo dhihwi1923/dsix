@@ -42,6 +42,11 @@ check(await run('cat-c /etc/passwd | wc -l', /^2$/m), 'C 程序的输出能进�
 check(await run('hello-c | cat | cat', /^hello, world$/m), 'C 程序作为管道中间段');
 check(await run('cat-c /nope; echo "rc=$?"', /cat: \/nope: No such file or directory\nrc=1/m), 'C errno 与文案正确');
 check(await run('cat-c /etc/hostname /etc/hostname | wc -l', /^2$/m), '多个文件参数');
+// real WebAssembly (same C source, WASI imports, no wasm2js)
+check(await run('hello-w', /^hello, world$/m), 'wasm hello 打印到 stdout');
+check(await run('hello-w pipes', /hello, pipes/), 'wasm 程序拿到 argv');
+check(await run('hello-w | wc -w', /^2$/m), 'wasm 程序的输出能进管道');
+
 await run('ps');
 check(!/zombie/m.test(await screen()), 'C 进程退出后被回收（无僵尸）');
 await wait(/^# $/m, 12000);   // let ps finish before typing again

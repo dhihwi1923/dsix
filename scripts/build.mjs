@@ -154,6 +154,12 @@ const { buildCPrograms } = await import('./build-c.mjs');
 const nC = buildCPrograms(path.join(fsRoot, 'usr/bin'), log);
 if (nC) log(nC + ' C programs');
 
+// The same sources as real WebAssembly (WASI imports), hosted by
+// src/runtime/wasm-host.js.  Installed as <name>-w.
+const { buildWasmPrograms } = await import('./build-wasm.mjs');
+const nW = buildWasmPrograms(path.join(fsRoot, 'usr/bin'), log);
+if (nW) log(nW + ' wasm programs');
+
 // a few files that make the system feel less empty
 fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '\n  Browsix — a POSIX system in your browser\n\n' +

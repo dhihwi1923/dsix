@@ -293,6 +293,28 @@ npm run build        # → dist/fs/usr/bin/echo2
 
 命名冲突时加 `-c`：`cat.c` 编出来是 `cat-c`，因为手写的 JS `cat` 更完整（大文件、错误文案）。
 
+### 真 WebAssembly
+
+同一份 C 源码还会编一份真 wasm（`hello-w`、`cat-w`）：
+
+| | 文件大小 | 启动 |
+|---|---|---|
+| `hello-c`（wasm2js） | 84 KB | ~18 ms |
+| `hello-w`（真 wasm） | 17 KB | ~13 ms |
+| `cat-c`（wasm2js） | 237 KB | — |
+| `cat-w`（真 wasm） | 30 KB | — |
+
+做法：`emcc -sSTANDALONE_WASM -sIMPORTED_MEMORY` 出一个导入 `wasi_snapshot_preview1`
+的 `.wasm`，`src/runtime/wasm-host.js` 用 `WebAssembly.Instance` 实例化它，
+WASI 函数照旧落到底层同步 syscall。模块内存是**私有**的，所以每次 syscall 用
+64 KiB SharedArrayBuffer 做中转 —— 想要零拷贝就得用 shared memory 导入，
+那要求整个 sysroot 用 atomics 重编（`-pthread`），代价大于收益。
+
+**wasm 目前只能做 stdio**：emscripten 的 standalone wasm 里 `fopen` 是空壳
+（没有 `path_open` 导入），所以 `cat-w /etc/passwd` 会报错。要补文件 I/O
+得换 wasi-sdk（`--target=wasm32-wasi` + wasi-libc），主机层里的
+`path_open`/`fd_prestat_*` 已经写好了，缺的是一个会调用它们的 libc。
+
 **限制**（都是真的，不是 TODO 措辞）：
 
 - 不能 `fork()`：同步 syscall 表里没有它（fork 要复制 JS 栈，只有 emterpreter 做得到）。
