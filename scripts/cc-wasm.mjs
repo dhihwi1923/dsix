@@ -44,11 +44,13 @@ function findClang() {
 const argv = process.argv.slice(2);
 let src = null;
 let outName = null;
+let useExceptions = false;
 for (let i = 0; i < argv.length; i++) {
 	const a = argv[i];
-	if (a === '-o') outName = argv[++i];
+	if (a === '--exceptions') useExceptions = true;
+	else if (a === '-o') outName = argv[++i];
 	else if (a === '-h' || a === '--help') {
-		console.log('usage: npm run cc -- FILE.c [-o NAME]');
+		console.log('usage: npm run cc -- FILE.c [-o NAME] [--exceptions]');
 		process.exit(0);
 	} else if (a.charAt(0) === '-') fail('unknown option ' + a);
 	else src = a;
@@ -69,10 +71,21 @@ if (!fs.existsSync(binDir))
 
 const name = outName || path.basename(src, '.c');
 const tmp = path.join(root, 'dist/.cc.wasm');
-const cxxFlags = isCxx ? ['-fno-exceptions'] : [];
+// Exceptions are opt-in: the default is -fno-exceptions (small); with
+// --exceptions the sysroot's wasm-EH libc++/libunwind get linked.
+const sysroot = path.join(path.dirname(path.dirname(clang)), 'share/wasi-sysroot');
+const ehDir = path.join(sysroot, 'lib/wasm32-wasip1/eh');
+const extra = (process.env.BROWSIX_CXX_EXTRA || '').trim();
+const cxxFlags = isCxx
+	? (useExceptions
+		? ['-fwasm-exceptions', '-mllvm', '-wasm-use-legacy-eh=true',
+		   '-L' + ehDir, '-lc++', '-lc++abi', '-lunwind']
+		: ['-fno-exceptions'])
+	: [];
+if (extra) cxxFlags.push(...extra.split(/\s+/));
 execFileSync(clang, [
 	src, '-Os', ...cxxFlags, '-o', tmp, '-Wl,--strip-all',
-	'--sysroot=' + path.join(path.dirname(path.dirname(clang)), 'share/wasi-sysroot'),
+	'--sysroot=' + sysroot,
 ], { stdio: ['ignore', 'inherit', 'pipe'] });
 
 const bin = fs.readFileSync(tmp);

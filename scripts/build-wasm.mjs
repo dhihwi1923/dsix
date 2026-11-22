@@ -66,7 +66,7 @@ export const knownImports = new Set([
 	'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
 	'fd_write', 'fd_read', 'fd_close', 'fd_seek', 'fd_fdstat_get',
 	'fd_fdstat_set_flags', 'fd_prestat_get', 'fd_prestat_dir_name',
-	'path_open', 'path_unlink_file', 'path_create_directory',
+	'path_open', 'path_unlink_file', 'path_create_directory', 'fd_readdir',
 	'path_remove_directory', 'path_filestat_get', 'fd_filestat_get',
 	'clock_time_get', 'clock_res_get', 'random_get', 'proc_exit',
 	'sched_yield', 'poll_oneoff',

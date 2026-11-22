@@ -178,11 +178,17 @@ export class DirFile implements IFile {
 
 	refCount: number;
 
-	constructor(kernel: IKernel, path: string) {
+	// an optional lister lets the syscall layer inject its own readdir
+	// (it knows about the synthetic /proc and /dev trees)
+	lister: ((path: string, cb: (err: any, files: string[]) => void) => void) | null;
+
+	constructor(kernel: IKernel, path: string,
+	            lister?: (path: string, cb: (err: any, files: string[]) => void) => void) {
 		this.kernel = kernel;
 		this.path = path;
 		this.off = 0;
 		this.refCount = 1;
+		this.lister = lister || null;
 	}
 
 	read(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
@@ -198,6 +204,8 @@ export class DirFile implements IFile {
 	}
 
 	readdir(cb: (err: any, files: string[]) => void): void {
+		if (this.lister)
+			return this.lister(this.path, cb);
 		this.kernel.fs.readdir(this.path, cb);
 	}
 
@@ -217,7 +225,21 @@ export class DirFile implements IFile {
 			files.sort();
 			files = files.slice(this.off);
 
-			let dents = files.map((n) => new fs.Dirent(-1, fs.DT.UNKNOWN, n));
+			// Fill in the real type and inode: programs (and the wasm
+			// dirent bridge) rely on d_type, and UNKNOWN everywhere makes
+			// `find -type d` and friends useless.
+			const fsAny: any = fs;
+			let dents = files.map((n) => {
+				let type = fsAny.DT ? fsAny.DT.UNKNOWN : 0;
+				let ino = -1;
+				try {
+					const st = this.kernel.fs.statSync(this.path + '/' + n);
+					ino = st.ino || -1;
+					type = st.isDirectory() ? 4 : st.isFile() ? 8 :
+						st.isSymbolicLink && st.isSymbolicLink() ? 10 : 0;
+				} catch (e) { /* keep UNKNOWN */ }
+				return new fs.Dirent(ino, type, n);
+			});
 			let view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 			let voff = 0;
 

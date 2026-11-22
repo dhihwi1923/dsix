@@ -84,11 +84,14 @@ export class Pipe {
 			return;
 
 		this.closed = true;
-		if (!this.readWaiter)
-			return;
-
-		this.readWaiter();
-		this.readWaiter = undefined;
+		if (this.readWaiter) {
+			let waiter = this.readWaiter;
+			this.readWaiter = undefined;
+			waiter();
+		}
+		// wake writers blocked on a full buffer: with the pipe closed
+		// their next write returns -EPIPE instead of hanging forever
+		this.releaseWriter();
 	}
 
 	private copy(dst: Buffer, len: number, pos: number): number {

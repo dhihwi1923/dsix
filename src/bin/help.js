@@ -28,7 +28,7 @@ w('  processes\n');
 w('    ps  kill  sleep  xargs  exec\n');
 w('  system\n');
 w('    env  which  date  time  uname  hostname  whoami  id  tty  uptime  su  passwd\n');
-  w('    stty  seq  yes  clear  reset\n');
+  w('    stty  seq  yes  clear  reset  tty  uptime\n');
 w('\n');
 w('  keyboard\n');
 w('    Tab             complete commands and paths\n');

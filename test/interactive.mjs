@@ -94,7 +94,7 @@ failures += (await run('echo hello', /^hello$/m)) ? 0 : 1;
 // 3. pipes + multi-process
 // the count depends on how many utilities were built; assert it is a
 // plausible number rather than a magic constant
-failures += (await run('ls /usr/bin | wc -l', /^\s*(2[5-9]|[3-9]\d)\s*$/m)) ? 0 : 1;
+failures += (await run('ls /usr/bin | wc -l', /^\s*([4-9]\d|\d{3,})\s*$/m)) ? 0 : 1;
 
 // 4. filesystem read
 failures += (await run('cat /etc/hostname', /^browsix$/m)) ? 0 : 1;

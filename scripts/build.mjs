@@ -78,6 +78,7 @@ if (!kernelSrc.includes('window.Boot = Boot')) {
 log('assembling root filesystem');
 const fsRoot = path.join(dist, 'fs');
 for (const d of ['bin', 'boot', 'dev', 'etc', 'home/browsix', 'tmp', 'usr/bin',
+                 'usr/lib/browsix',
                  'usr/local/bin', 'usr/local/lib', 'usr/local/share'])
   fs.mkdirSync(path.join(fsRoot, d), { recursive: true });
 
@@ -163,6 +164,24 @@ if (fs.existsSync(srcBin)) {
   }
 }
 log(nExtra + ' local programs');
+
+// /usr/lib/browsix: runtime libraries programs can require()
+const libSrc = path.join(root, 'src/lib');
+const libDst = path.join(fsRoot, 'usr/lib/browsix');
+const modDst = path.join(fsRoot, 'node_modules/browsix-fork');
+if (fs.existsSync(libSrc)) {
+  fs.mkdirSync(libDst, { recursive: true });
+  fs.mkdirSync(modDst, { recursive: true });
+  for (const f of fs.readdirSync(libSrc)) {
+    if (!f.endsWith('.js')) continue;
+    fs.copyFileSync(path.join(libSrc, f), path.join(libDst, f));
+    // also expose it as a module browser-node can resolve by name:
+    // require('browsix-fork')
+    fs.copyFileSync(path.join(libSrc, f), path.join(modDst, 'index.js'));
+  }
+  fs.writeFileSync(path.join(modDst, 'package.json'),
+    JSON.stringify({ name: 'browsix-fork', version: '1.0.0', main: 'index.js' }, null, 2) + '\n');
+}
 
 // /bin/login as well: the console runs it before any shell exists, and
 // that is where a Unix puts it

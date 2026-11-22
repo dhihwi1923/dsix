@@ -244,6 +244,59 @@
 		return ESUCCESS;
 	};
 
+	// WASI dirent: d_next(u64) d_ino(u64) d_namlen(u32) d_type(u8) = 24
+	// bytes, name immediately after.  libc advances by 24 + d_namlen (the
+	// name is not NUL terminated inside the buffer), so the entries are
+	// packed that way; the whole getdents(2) result is kept and served
+	// across calls because libc asks again with a cookie.
+	var DIRENT = 24;
+	var DT_MAP = { 4: 3, 8: 4, 10: 7, 2: 2, 6: 1, 12: 6, 1: 0 };
+	var dirState = {};
+
+	wasi.fd_readdir = function (fd, bufPtr, bufLen, cookie, out) {
+		var st = dirState[fd];
+		if (!st || cookie === 0)
+			st = dirState[fd] = { buf: null, off: 0 };
+
+		var written = 0;
+		while (true) {
+			if (!st.buf || st.off + 19 > st.buf.length) {
+				var n = syscallSync(220, fd, DATA + 1024, 8192, 0, 0, 0);
+				if (n < 0) return toWasi(n);
+				if (n === 0) break;
+				var copy = new Uint8Array(n);
+				for (var i = 0; i < n; i++)
+					copy[i] = s8[DATA + 1024 + i];
+				st.buf = copy;
+				st.off = 0;
+			}
+			var b = st.buf, off = st.off;
+			var reclen = b[off + 16] | (b[off + 17] << 8);
+			var type = b[off + 18];
+			var ino = (b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24)) >>> 0;
+			var nameLen = 0;
+			while (off + 19 + nameLen < b.length && b[off + 19 + nameLen] !== 0)
+				nameLen++;
+			var need = DIRENT + nameLen;
+			if (written + need > bufLen)
+				break;
+			var p = bufPtr + written;
+			setU32(p, (off + 1) >>> 0);
+			setU32(p + 4, 0);
+			setU32(p + 8, ino || (off + 1));
+			setU32(p + 12, 0);
+			setU32(p + 16, nameLen);
+			heap8[p + 20] = DT_MAP[type] || 0;
+			heap8[p + 21] = 0; heap8[p + 22] = 0; heap8[p + 23] = 0;
+			for (var k = 0; k < nameLen; k++)
+				heap8[p + DIRENT + k] = b[off + 19 + k];
+			written += need;
+			st.off = off + reclen;
+		}
+		setU32(out, written);
+		return ESUCCESS;
+	};
+
 	wasi.path_unlink_file = function (dirfd, ptr, len) {
 		return toWasi(syscallSync(10, stagePath(ptr), 0, 0, 0, 0, 0));
 	};

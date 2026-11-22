@@ -204,3 +204,55 @@ int main() {
 | `src/runtime/wasm-host.js` | wasm 宿主层：WASI 实现、SAB 中转、启动/退出 |
 | `src/runtime/browsix-wasi.js` | wasm2js 宿主层（Emscripten 路径） |
 | `scripts/patch-node.mjs` | 给 browser-node 打补丁（Buffer、PATH 等） |
+
+---
+
+## 7. 目录列举（opendir / readdir）——已支持
+
+宿主的 `fd_readdir` 现在把内核的 Linux dirent 转成 WASI 格式（头 24 字节，
+名字紧跟其后、**不带**结尾 NUL —— wasi-libc 的步长就是 `24 + d_namlen`）。
+一次 `getdents(2)` 的结果会缓存起来跨调用分发，因为 libc 常常只给一个
+dirent 大小的缓冲区。
+
+```c
+DIR *d = opendir("/usr/bin");
+struct dirent *e;
+while ((e = readdir(d)))printf("%s %s\n", e->d_name, e->d_type == DT_DIR ? "dir" : "file");
+closedir(d);
+```
+
+`d_type` 也是真的：内核在 `getdents` 时对每个名字做一次 `stat`，所以
+`find -type d` 这类程序可以工作。
+
+## 8. C++ 异常（`--exceptions`）
+
+默认是 `-fno-exceptions`（小、快）。要 `try`/`catch`/`throw`：
+
+```bash
+npm run cc -- app.cpp --exceptions
+```
+
+它改用 `-fwasm-exceptions` 并链接 sysroot 的 `eh/` 目录（libc++/libc++abi/
+libunwind），还要加 `-mllvm -wasm-use-legacy-eh=true`：wasi-sdk 34 的预编译
+`eh/` 库用旧编码，而 clang 默认发新指令，混在一起 V8 会拒绝加载。
+
+代价：**异常运行时约 350 KB**，只有需要时才开。
+
+## 9. fork()（实验性，默认关闭）
+
+没有堆快照，所以"子进程"是**重新执行同一个程序**：
+
+```js
+var fork = require('browsix-fork');
+var pid = fork.fork();     // 子进程里返回 0，父进程里返回子进程 pid
+if (pid === 0) {
+    // 子进程：从这里往下走（变量是重新初始化的）
+    process.exit(0);
+}
+fork.waitpid(pid, function (st) { console.log('child exited', st.code); });
+```
+
+- 默认关闭，必须 `BROWSIX_FORK=1`（或 `fork.fork({force:true})`）
+- 语义差别：fork 之前代码会跑两次；子进程看不到父进程的变量；打开的 fd、
+  cwd、argv 是继承的
+- 演示：`BROWSIX_FORK=1 fork-demo`

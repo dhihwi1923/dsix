@@ -117,6 +117,37 @@ uid/gid 存进 `Task`，`/proc/<pid>/status` 读的就是它，`id`/`whoami` 也
 - 每秒轮询一次，`mkdir`/`touch`/上传/持久化恢复出来的文件都会自动出现
 - `overlay` 内部的 `.deletedFiles.log` 会被隐藏
 
+## 新增的命令（夜班批次）
+
+| 命令 | 说明 |
+|---|---|
+| `vi` | 模态编辑器：`i a A I o O`、`h j k l w b e 0 $ gg G`、`dd cc yy dw cw y$`、`x X r R s S C D J ~ p P u`、`/ ? n N`、`:w :q :wq :q! :e :set nu` |
+| `ed` | 行编辑器：地址 `. $ N /re/ ?re/ +N -N`、`a i c d p n l = j m t u`、`s/re/repl/[g]`、`g/re/cmd`、`w wq q q! r e f` |
+| `awk` | 模式-动作、`$0..$NF`、`NR NF FS OFS ORS`、数组、`if/while/for/for-in`、`print/printf`、`BEGIN/END`、范围模式、`sub gsub split match substr index length toupper tolower sprintf` |
+| `top` | `/proc` 实时视图（`-b` 批量、`-n` 次数、`-d` 间隔）；本内核没有 CPU 计时，`%CPU` 恒为 0 |
+| `more` / `less` | 分页器：space/b/enter/g/G/q，`less` 还有 `/` 搜索 |
+| `touch` `which` `tac` `base64` `ascii` | 常规工具 |
+
+编辑器用法（和 busybox 一致）：
+
+```
+vi file.txt      # i 进入插入，Esc 回普通，:wq 保存退出
+ed -p '> ' f.txt # a 追加、. 结束、1,$p 打印、w 保存、q 退出
+```
+
+### fork()
+
+`fork()` 没有堆快照，所以"子进程"是**重新执行同一个程序**：
+
+```js
+var fork = require('browsix-fork');
+var pid = fork.fork();   // 子进程返回 0，父进程返回子进程 pid
+if (pid === 0) { /* 子进程 */ process.exit(0); }
+fork.waitpid(pid, function (st) { /* st.code */ });
+```
+
+默认关闭，`BROWSIX_FORK=1` 打开；`fork-demo` 是现成的演示。
+
 ## /usr/local
 
 `/usr/local`（`bin`、`lib`、`share`）是属于用户的可写系统目录：

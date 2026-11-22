@@ -125,6 +125,66 @@ replaceOnce(
   `                if (cmds.length && (err === -ENOENT || (err && (err.code === 'ENOENT' || Math.abs(err.errno) === ENOENT)))) {`,
   'spawn PATH retry');
 
+// 5. fork() emulation, exposed as require('browsix-fork').
+//    A JavaScript heap cannot be copied, so the child is a fresh process
+//    running the same program from the top: it returns 0 there, and the
+//    parent gets the child's pid.  Off unless BROWSIX_FORK=1.
+replaceOnce(
+  `function _require(moduleName) {`,
+  `var modFork = (function () {
+    var children = {};
+    var api = {};
+    api.fork = function (opts) {
+        if (process.env.BROWSIX_FORK_CHILD === '1') {
+            delete process.env.BROWSIX_FORK_CHILD;
+            return 0;
+        }
+        var v = process.env.BROWSIX_FORK;
+        if (!(v === '1' || v === 'yes' || v === 'true' || (opts && opts.force))) {
+            api.error = 'fork: disabled -- set BROWSIX_FORK=1 to enable the emulation';
+            return -1;
+        }
+        var cp = _require('child_process');
+        var argv = process.argv.slice(1);
+        if (!argv.length) { api.error = 'fork: nothing to re-execute'; return -1; }
+        var env = {};
+        for (var k in process.env) env[k] = process.env[k];
+        env.BROWSIX_FORK_CHILD = '1';
+        try {
+            var child = cp.spawn(argv[0], argv.slice(1), { stdio: [0, 1, 2], env: env });
+            // browser-node fills in .pid asynchronously; fall back to a
+            // local counter so the caller always gets a usable value
+            var pid = child.pid;
+            if (pid === undefined || pid === null) {
+                api._next = (api._next || 0) + 1;
+                pid = 100000 + api._next;
+            }
+            children[pid] = child;
+            return pid;
+        } catch (e) {
+            api.error = 'fork: ' + (e && e.message ? e.message : e);
+            return -1;
+        }
+    };
+    api.waitpid = function (pid, cb) {
+        var c = children[pid];
+        if (!c) return cb({ code: -1, signal: 0 });
+        c.on('exit', function (code, signal) { cb({ code: code, signal: signal }); });
+    };
+    return api;
+})();
+function _require(moduleName) {`,
+  'fork module');
+
+replaceOnce(
+  `        case 'node-priority':
+            return modPriority;`,
+  `        case 'node-priority':
+            return modPriority;
+        case 'browsix-fork':
+            return modFork;`,
+  'fork module registration');
+
 // A malformed patch must fail the build, not the browser.
 try {
   new Function(src);

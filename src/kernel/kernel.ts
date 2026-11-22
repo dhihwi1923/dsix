@@ -1419,7 +1419,7 @@ export class Syscalls {
 	}
 
 	readdir(task: ITask, path: string, cb: (err: any, files: string[]) => void): void {
-		let fullpath = resolve(task.cwd, path);
+		let fullpath = resolve(task ? task.cwd : '/', path);
 		if (fullpath === '/proc') {
 			cb(undefined, procRootNames(this.kernel.procEnv()));
 			return;
@@ -1437,7 +1437,13 @@ export class Syscalls {
 			cb(undefined, virtualDirNames(fullpath));
 			return;
 		}
-		this.kernel.fs.readdir(fullpath, cb);
+		this.kernel.fs.readdir(fullpath, (err: any, files: string[]) => {
+			// /proc is synthetic and not on disk, so it has to be merged
+			// into the root listing by hand
+			if (!err && files && resolve('/', fullpath) === '/' && files.indexOf('proc') < 0)
+				files = files.concat(['proc']).sort();
+			cb(err, files);
+		});
 	}
 
 	rename(task: ITask, relOldName: string, relNewName: string, cb: (err: number) => void): void {
@@ -1542,7 +1548,8 @@ export class Syscalls {
 		this.kernel.fs.open(fullpath, flags, mode, (err: any, fd: any) => {
 			if (err && err.errno === EISDIR) {
 				// TODO: update BrowserFS to open() dirs
-				f = new DirFile(this.kernel, fullpath);
+				f = new DirFile(this.kernel, fullpath,
+					(p: string, cb: any) => this.readdir(task, p, cb));
 			} else if (!err) {
 				let rf = new RegularFile(this.kernel, fd);
 				rf.append = /a/.test(flags);
