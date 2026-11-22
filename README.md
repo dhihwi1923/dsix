@@ -6,10 +6,10 @@
 browsix login: root
 Login refused: root has no password set
 browsix login: browsix
-  Browsix — a POSIX system in your browser
 
-  Type "help" for a list of commands.
-
+Welcome to Browsix Reborn!
+This project aims to carry on the spirit of Browsix and bring a fully POSIX-compatible environment to the browser!
+…
 #
 ```
 

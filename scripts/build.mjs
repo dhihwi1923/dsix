@@ -185,8 +185,14 @@ if (nW) log(nW + ' wasm programs');
 
 // a few files that make the system feel less empty
 fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
-  '\n  Browsix — a POSIX system in your browser\n\n' +
-  '  Type "help" for a list of commands.\n\n');
+  '\n' +
+  'Welcome to Browsix Reborn!\n' +
+  'This project aims to carry on the spirit of Browsix and bring a fully POSIX-compatible environment to the browser!\n' +
+  'Sadly, TOY does not support CORS, so if you run any commands involving pipes or inter-process communication, it will blow up instantly.\n' +
+  'For the full system experience, head over to: br.dhihwi1923.qzz.io\n' +
+  'Bug reports and detailed documentation: github.com/dhihwi1923/browsix-reborn\n' +
+  'Entirely developed with Deppseek V4.1 Flash.\n' +
+  'Enjoy it!\n\n');
 fs.writeFileSync(path.join(fsRoot, 'etc/hostname'), 'browsix\n');
 // git identity, so `uname -r/-v` name the revision this image was built
 // from
