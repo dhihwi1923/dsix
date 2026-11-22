@@ -189,6 +189,14 @@ export class Tty {
 	writeEditor(s: string): void {
 		if (!this.opts.onWrite)
 			return;
+		// The editor's newline still moves the cursor, so the "prompt"
+		// (text since the last newline) has to be reset -- but the
+		// editor's payload is not shell output and must not become part
+		// of the prompt.  Without this, every empty line appended the
+		// prompt again and the next repaint drew "# # # # ... ls".
+		let nl = s.lastIndexOf('\n');
+		if (nl >= 0)
+			this.lastLineText = '';
 		this.opts.onWrite(new Uint8Array(utf8ToBytes(s)));
 	}
 

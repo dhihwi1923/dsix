@@ -72,6 +72,21 @@ check(await page.evaluate(() => Object.keys(window.kernel.tasks).length) === bef
 check((await screen()).split('\n').filter((l) => /^#\s?$/.test(l)).length >= beforeEnter,
       '空回车只是重新出提示符');
 
+// ... and the prompts must not pile up on one line when we then type
+await page.keyboard.press('Enter');
+await page.waitForTimeout(300);
+await page.keyboard.press('Enter');
+await page.waitForTimeout(300);
+await page.keyboard.type('echo after-empty-lines', { delay: 8 });
+await page.waitForTimeout(400);
+const scrNow = await screen();
+// [ \t]* (not \s*) so the pattern cannot span prompt lines
+const piled = /^#(?:[ \t]*#){2,}/m.test(scrNow);
+if (piled) console.log('  screen:', JSON.stringify(scrNow.split('\n').filter(l => /^#/.test(l))));
+check(!piled, '空回车之后提示符不会堆在同一行');
+await page.keyboard.press('Control+u');
+await page.waitForTimeout(300);
+
 // 2. plain command
 failures += (await run('echo hello', /^hello$/m)) ? 0 : 1;
 
