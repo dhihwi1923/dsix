@@ -71,6 +71,9 @@
       k.restorePersist(function () {
         setStatus('on', '就绪 — 浏览器内的 POSIX 环境');
         startShell();
+        let wantTree = true;
+        try { wantTree = localStorage.getItem('browsix.treeOpen') !== '0'; } catch (e) {}
+        setTreeVisible(wantTree);
       });
     }, { readOnly: false });
   }
@@ -179,6 +182,156 @@
     if (document.visibilityState === 'hidden' && kernel && kernel.flushPersist)
       kernel.flushPersist();
   });
+
+  // BrowserFS 0.5 throws inside its synchronous XHR layer when a stat()
+  // probes a path that only exists in the writable overlay (404 from the
+  // read-only tree, then it writes -1 into a byte buffer).  The stat has
+  // already failed by then and callers handle it, so the uncaught error is
+  // pure noise -- but it fires on every tree refresh, so swallow exactly
+  // that one.
+  window.addEventListener('error', function (ev) {
+    const msg = (ev && ev.message) || '';
+    if (/value is out of bounds/.test(msg) && /kernel\.js/.test((ev && ev.filename) || ''))
+      ev.preventDefault();
+  });
+
+  // ------------------------------------------------------- file tree
+  // A lazily expanded view of the mounted filesystem.  It reads through
+  // kernel.fs (the overlay) with the sync API, which is what works here;
+  // expansion state is remembered in localStorage.
+  const treeEl = document.getElementById('tree');
+  const treeListEl = document.getElementById('tree-list');
+  const treeBtn = document.getElementById('btn-tree');
+  const TREE_STATE_KEY = 'browsix.tree';
+  let expanded = new Set(['/', '/home', '/home/browsix']);
+  let treeVisible = false;
+  let lastTreeSignature = '';
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(TREE_STATE_KEY) || 'null');
+    if (Array.isArray(saved)) expanded = new Set(saved);
+  } catch (e) { /* ignore */ }
+
+  function saveTreeState() {
+    try { localStorage.setItem(TREE_STATE_KEY, JSON.stringify([...expanded])); } catch (e) {}
+  }
+
+  function humanSize(n) {
+    if (n < 1024) return n + 'B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + 'K';
+    return (n / 1024 / 1024).toFixed(1) + 'M';
+  }
+
+  // Returns a compact signature so the panel only re-renders on change.
+  function nodeFor(path, name, depth) {
+    let st;
+    try { st = kernel.fs.statSync(path); } catch (e) { return null; }
+    const dir = st.isDirectory();
+    return { path: path, name: name, dir: dir, size: st.size || 0, depth: depth };
+  }
+
+  function childrenOf(path) {
+    let names = [];
+    try { names = kernel.fs.readdirSync(path); } catch (e) { return []; }
+    names.sort();
+    const out = [];
+    for (const n of names) {
+      if (n === '.deletedFiles.log') continue;   // OverlayFS bookkeeping
+      const p = path === '/' ? '/' + n : path + '/' + n;
+      const node = nodeFor(p, n, 0);
+      if (node) out.push(node);
+    }
+    return out;
+  }
+
+  function renderTree() {
+    if (!kernel) return;
+    const rows = [];
+    const walk = (path, depth) => {
+      const kids = childrenOf(path);
+      for (const k of kids) {
+        rows.push({ node: k, depth: depth });
+        if (k.dir && expanded.has(k.path))
+          walk(k.path, depth + 1);
+      }
+    };
+    walk('/', 0);
+
+    const sig = rows.map(r => r.node.path + ':' + r.node.dir + ':' + r.node.size).join('|');
+    if (sig === lastTreeSignature) return;
+    lastTreeSignature = sig;
+
+    const frag = document.createDocumentFragment();
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '(空)';
+      frag.appendChild(empty);
+    }
+    for (const r of rows) {
+      const n = r.node;
+      const row = document.createElement('div');
+      row.className = 'row ' + (n.dir ? 'dir' : 'file');
+      row.style.paddingLeft = (8 + r.depth * 12) + 'px';
+      row.title = n.path;
+      const tw = document.createElement('span');
+      tw.className = 'tw';
+      tw.textContent = n.dir ? (expanded.has(n.path) ? '▾' : '▸') : '';
+      const label = document.createElement('span');
+      label.textContent = n.name;
+      row.appendChild(tw);
+      row.appendChild(label);
+      if (!n.dir) {
+        const sz = document.createElement('span');
+        sz.className = 'sz';
+        sz.textContent = humanSize(n.size);
+        row.appendChild(sz);
+      }
+      row.addEventListener('click', function () {
+        if (n.dir) {
+          if (expanded.has(n.path)) expanded.delete(n.path);
+          else expanded.add(n.path);
+          saveTreeState();
+          lastTreeSignature = '';   // force re-render
+          renderTree();
+          return;
+        }
+        // clicking a file types its path into the shell prompt
+        if (kernel && inputReady) {
+          kernel.input(n.path + ' ');
+          term.focus();
+        }
+      });
+      frag.appendChild(row);
+    }
+    treeListEl.replaceChildren(frag);
+  }
+
+  function setTreeVisible(on) {
+    treeVisible = on;
+    treeEl.classList.toggle('open', on);
+    treeBtn.style.background = on ? '#353d42' : '';
+    try { localStorage.setItem('browsix.treeOpen', on ? '1' : '0'); } catch (e) {}
+    // the terminal got narrower/wider
+    setTimeout(function () {
+      fit.fit();
+      if (kernel) kernel.resizeTerminal(term.cols, term.rows);
+    }, 140);
+    if (on) renderTree();
+  }
+
+  if (treeBtn) treeBtn.addEventListener('click', function () { setTreeVisible(!treeVisible); });
+  const treeRefresh = document.getElementById('btn-tree-refresh');
+  if (treeRefresh) treeRefresh.addEventListener('click', function () {
+    lastTreeSignature = '';
+    renderTree();
+  });
+
+  // cheap poll: the kernel has no change events, and readdirSync on this
+  // filesystem is just a hash-map walk
+  setInterval(function () {
+    if (treeVisible && kernel) renderTree();
+  }, 1000);
 
   function startShell() {
     kernel.attachTerminal({

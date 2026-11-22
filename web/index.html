@@ -27,7 +27,33 @@
     font-family: inherit;
   }
   #bar button:hover { background: #353d42; }
-  #term { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; padding: 6px; box-sizing: border-box; }
+  #body { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; display: flex; }
+  #main { position: relative; flex: 1 1 auto; min-width: 0; }
+  #term { position: absolute; top: 0; left: 0; right: 0; bottom: 0; padding: 6px; box-sizing: border-box; }
+  #tree {
+    width: 0; flex: 0 0 auto; overflow: hidden; background: #1b2022;
+    border-left: 1px solid #2b3236; font-size: 12px; color: #a9b4ba;
+    display: flex; flex-direction: column; transition: width .12s ease;
+  }
+  #tree.open { width: 270px; }
+  #tree-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 8px; border-bottom: 1px solid #2b3236; color: #7d888e;
+    text-transform: uppercase; letter-spacing: .08em; font-size: 10px;
+  }
+  #tree-head button { background: none; border: 0; color: #7d888e; cursor: pointer; font-size: 13px; padding: 0 4px; }
+  #tree-head button:hover { color: #c8d0d6; }
+  #tree-list { flex: 1 1 auto; overflow: auto; padding: 4px 0; }
+  #tree-list .row {
+    display: flex; align-items: center; gap: 4px; padding: 1px 8px;
+    white-space: nowrap; cursor: pointer; user-select: none;
+  }
+  #tree-list .row:hover { background: #232a2d; }
+  #tree-list .row .tw { width: 10px; display: inline-block; color: #5c6a70; }
+  #tree-list .row.dir { color: #9fd2b4; }
+  #tree-list .row.file { color: #c8d0d6; }
+  #tree-list .row .sz { margin-left: auto; color: #5c6a70; font-size: 10px; padding-left: 8px; }
+  #tree-list .empty { padding: 2px 8px 2px 22px; color: #5c6a70; }
   #term.dragover { outline: 2px dashed #5fbf7f; outline-offset: -6px; }
   .xterm .xterm-viewport { background: transparent !important; }
 </style>
@@ -36,12 +62,16 @@
 <div id="bar">
   <span class="dot" id="status"></span>
   <span class="title" id="title">正在启动…</span>
+  <button id="btn-tree" title="显示/隐藏文件树">文件树</button>
   <button id="btn-upload" title="把本机文件放入当前目录">上传</button>
   <input id="file-input" type="file" multiple style="display:none">
   <button id="btn-clear" title="删除已持久化的文件并重新加载">清空存储</button>
   <button id="btn-restart" title="重启终端会话">重启</button>
 </div>
-<div id="term"></div>
+<div id="body">
+  <div id="main"><div id="term"></div></div>
+  <div id="tree"><div id="tree-head"><span>文件</span><button id="btn-tree-refresh" title="刷新">⟳</button></div><div id="tree-list"></div></div>
+</div>
 
 <script src="vendor/xterm.js"></script>
 <script src="vendor/addon-fit.js"></script>
