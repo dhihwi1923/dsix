@@ -307,7 +307,12 @@
 		return ESUCCESS;
 	};
 
-	wasi.clock_time_get = function (id, precision, out) {
+	// wasm2js splits the i64 precision argument into two i32s, so the
+	// output pointer is the *fourth* parameter here (real wasm passes a
+	// BigInt and keeps it third).
+	wasi.clock_time_get = function (id, precLo, precHi, out) {
+		if (typeof precHi !== 'number')
+			out = precHi;              // tolerated: called with 3 args
 		writeU64(out, Math.floor(Date.now() * 1e6));
 		return ESUCCESS;
 	};
