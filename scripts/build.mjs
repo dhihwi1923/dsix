@@ -90,9 +90,15 @@ fs.rmSync(patchedDash);
 if (fs.existsSync(path.join(pkgSrc, 'src/ld.js')))
   cpExec(path.join(pkgSrc, 'src/ld.js'), path.join(fsRoot, 'usr/bin/ld'));
 
-// /usr/bin/node: the browser-node runtime (executes the JS programs below)
-cpExec(path.join(pkgSrc, 'lib-dist/lib/browser-node/browser-node.js'),
-       path.join(fsRoot, 'usr/bin/node'));
+// /usr/bin/node: the browser-node runtime (executes the JS programs below).
+// Its Buffer binding has stubs that break any write of a >=4 KiB string,
+// so patch them (see patch-node.mjs).
+log('patching browser-node');
+execFileSync(process.execPath, [
+  path.join(root, 'scripts/patch-node.mjs'),
+  path.join(pkgSrc, 'lib-dist/lib/browser-node/browser-node.js'),
+  path.join(fsRoot, 'usr/bin/node'),
+], { stdio: 'inherit' });
 
 // Core utilities are node programs with a shebang.  They were
 // written against BrowserFS errors that carried a .message; the
