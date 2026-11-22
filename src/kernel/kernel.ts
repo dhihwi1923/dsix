@@ -2174,6 +2174,8 @@ export class Kernel implements IKernel {
 			let parent = t.parent ? t.parent.pid : 0;
 			out.push(t.pid + ' ' + parent + ' ' + t.pgid + ' ' + taskStateName(t.state) + ' ' + taskCommandLine(t));
 		}
+		if (!out.length)
+			console.warn('[k] processListing produced no rows (tasks=' + pids.length + ')');
 		return out.join('\n') + (out.length ? '\n' : '');
 	}
 
