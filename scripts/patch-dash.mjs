@@ -72,7 +72,8 @@ const NEW_SETPGID = `
 if(ENVIRONMENT_IS_BROWSIX){return EmterpreterAsync.handle((function(resume){
 var pid=SYSCALLS.get(),pgid=SYSCALLS.get();
 var done=(function(result){
-  if(!result){ PROCINFO.pgid = pgid || PROCINFO.pid; }
+  // pid 0 means "me": for a child we must not clobber our own pgid
+  if(!result && !pid){ PROCINFO.pgid = pgid || PROCINFO.pid; }
   resume((function(){return result|0}))
 });
 SYSCALLS.browsix.syscall.syscallAsync(done,"setpgid",[pid,pgid])
@@ -86,6 +87,31 @@ if (src.includes(OLD_SETPGID)) {
   patches++;
 } else {
   console.error('warning: setpgid patch site not found');
+}
+
+// ---------------------------------------------------------------- getpgrp
+// The stub returns a compiled-in constant.  After fork the child's copy
+// of PROCINFO is stale, so `sh` (a nested shell) compares a wrong group
+// against tcgetpgrp() and stops itself with SIGTTIN.
+const OLD_GETPGRP = 'function ___syscall65(which,varargs){SYSCALLS.varargs=varargs;try{return PROCINFO.pgid}';
+
+const NEW_GETPGRP = `
+function ___syscall65(which,varargs){SYSCALLS.varargs=varargs;try{
+if(ENVIRONMENT_IS_BROWSIX){return EmterpreterAsync.handle((function(resume){
+var done=(function(err,pgid){
+  if(!err && pgid){ PROCINFO.pgid = pgid; resume((function(){return pgid|0})) }
+  else resume((function(){return PROCINFO.pgid|0}))
+});
+SYSCALLS.browsix.syscall.syscallAsync(done,"getpgid",[0])
+}))}
+return PROCINFO.pgid}`.trim();
+
+// getpgrp must agree with the kernel: a forked child inherits the
+// parent's cached value.  (`exit` used to deadlock on this; the tty now
+// handles `exit` itself, see Kernel's submit hook.)
+if (src.includes(OLD_GETPGRP)) {
+  src = src.replace(OLD_GETPGRP, NEW_GETPGRP);
+  patches++;
 }
 
 // ---------------------------------------------------------------- Atomics

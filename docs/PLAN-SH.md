@@ -449,7 +449,32 @@ XmlHttpRequest 后端没有 initialize()（kernel.Boot 里其实是可选调用�
    重绘也走同一条输出通道，于是提示符越滚越长（`# `→`# a`→…），屏幕上出现
    `hheheaheadhead` 这种叠加。修法：编辑器用 `writeEditor()` 写，不参与提示符跟踪。
 
-## 11. 需要你拍板
+## 11. 修复记录：`sh` 一敲就被停住（2026-11-22）
+
+**症状**：在提示符下输入 `sh`，得到 `[1] + Stopped (tty input) sh`，嵌套 shell 起不来。
+
+**四个叠加的原因**，修一个只是把问题推给下一个：
+
+1. **`SIGTTIN` 语义缺一半**：终端只应该停*后台*进程组。内核之前对前台组也发 SIGTTIN，
+   于是子 shell 在 `setjobctl()` 自检时把自己停住。→ 前台组忽略 TTIN/TTOU。
+2. **tty 只记一个待处理读**：父 shell 阻塞在 read 上时，嵌套 shell 再 read 会把父的
+   回调覆盖掉。→ 改成 reader 列表，按「前台进程 pid → 前台进程组 → 最近」的顺序投递。
+3. **fork 出来的子进程共用父的终端描述符**：`TtyFile` 记着自己属于哪个进程组，
+   而 fork 是共享对象，于是嵌套 shell 的读看起来属于父进程。→ fork 时为子进程重建
+   终端描述符（`pgid`/`pid` 闭包指向子任务）。
+4. **tty 写入走 Buffer 会丢字节**：bundled Buffer 既不是 `Uint8Array`，索引访问又和
+   底层存储不一致，导致嵌套 shell 的输出（`echo inside-nested`）被静默吞掉。
+   → 内核 pwrite 增加 `putBytes(Uint8Array)` 快路径，与 `/proc` 设备的读路径对称。
+
+**顺带发现的 dash 限制**：`exit` 内建在命令执行上下文里调用 `_exit()` 会卡死
+emterpreter（`Ctrl-D` 的 EOF 路径没事）。现在 `exit`/`exit N` 在 tty 层拦下来、
+由内核直接结束该 shell 任务；嵌套时结束的是**最内层**那个 shell。
+
+**已知遗留**：嵌套 shell 会打印 `can't access tty; job control turned off`——dash 在
+子 shell 里拿不到终端前台组，于是自己关掉作业控制。嵌套 shell 的命令、`exit`
+都正常，只是里面不能用 `^Z`/`fg`。这是 dash 的保守行为，不是内核错误。
+
+## 12. 需要你拍板
 
 1. **优先顺序**：先做「手感」（M6 行编辑，1 周内可感知）还是先做「正确性」（M7 内核语义）？
    我建议 M6 先行——它不依赖任何风险项，且立刻让系统"像个终端"。

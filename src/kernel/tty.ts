@@ -84,10 +84,14 @@ export class Tty {
 	// bytes waiting to be consumed by read(2)
 	private queue: Buffer[] = [];
 	private queuedBytes: number = 0;
-	// a read(2) that is waiting for data.  We keep the request so a
-	// signal can complete it with EINTR instead of the buffer.
-	private readWaiter: { buf: Buffer, off: number, len: number,
-		cb: (err: any, len?: number) => void } | null = null;
+	// Reads waiting for input.  There can be several: when a shell
+	// starts a nested shell, the outer one is still blocked in read(2)
+	// on the same terminal.  Only the *foreground* process group may
+	// consume input, so waiters carry the pgid they belong to.
+	private lastDeliveredPgid: number = -1;
+	private lastDeliveredPid: number = -1;
+	private readers: Array<{ buf: Buffer, off: number, len: number,
+		pid: number, pgid: number, cb: (err: any, len?: number) => void }> = [];
 
 	// line discipline state
 	icanon: boolean = true;
@@ -113,10 +117,18 @@ export class Tty {
 	 */
 	pgrp: number = 42;
 
+	/** pid of the process the terminal considers foreground */
+	fgPid: number = 0;
+
 	constructor(opts: TtyOptions = {}) {
 		this.rows = opts.rows || 24;
 		this.cols = opts.cols || 80;
 		this.opts = opts;
+	}
+
+	/** Forget readers belonging to a process that no longer exists. */
+	dropReadsFor(pgid: number): void {
+		this.readers = this.readers.filter((r) => r.pgid !== pgid);
 	}
 
 	availableBytes(): number {
@@ -239,6 +251,13 @@ export class Tty {
 	/** Install (or remove) the interactive line editor. */
 	setEditor(ed: LineEditor): void {
 		this.editor = ed;
+	}
+
+	/** Drop anything the user typed but no one will read (a dying shell). */
+	clearInput(): void {
+		this.queue = [];
+		this.queuedBytes = 0;
+		this.line = [];
 	}
 
 	/** The editor accepted a line: hand it to the reader. */
@@ -365,20 +384,52 @@ export class Tty {
 
 	// ---- IFile-facing operations ------------------------------
 
-	read(buf: Buffer, off: number, len: number, pos: number, cb: (err: any, len?: number) => void): void {
+	read(buf: Buffer, off: number, len: number, pos: number,
+	     cb: (err: any, len?: number) => void, pgid: number = 0, pid: number = 0): void {
 		if (this.queuedBytes > 0 || this.eofSeen) {
 			this.deliverRead(buf, off, len, cb);
 			return;
 		}
-		if (this.readWaiter)
-			dbg('tty: WARNING overlapping read, dropping the old waiter');
-		this.readWaiter = { buf, off, len, cb };
-		dbg('tty: read pending (len ' + len + ')');
+		this.readers.push({ buf, off, len, pid, pgid, cb });
+		dbg('tty: read pending (len ' + len + ', pid ' + pid + ', pgid ' + pgid + ')');
+	}
+
+	/** The waiter allowed to consume input right now. */
+	private pickReader(): { buf: Buffer, off: number, len: number, pid: number,
+		pgid: number, cb: (err: any, len?: number) => void } | null {
+		if (!this.readers.length)
+			return null;
+		// 1. the exact foreground process (a nested shell is a better
+		//    guess than a sibling in the same process group)
+		if (this.fgPid) {
+			for (let i = this.readers.length - 1; i >= 0; i--) {
+				if (this.readers[i].pid === this.fgPid)
+					return this.readers[i];
+			}
+		}
+		// 2. any member of the foreground group
+		for (let i = this.readers.length - 1; i >= 0; i--) {
+			if (this.readers[i].pgid === this.pgrp)
+				return this.readers[i];
+		}
+		// 3. otherwise the most recent waiter
+		return this.readers[this.readers.length - 1];
+	}
+
+	/** pid of the process that would receive the next line. */
+	foregroundReaderPid(): number {
+		let w = this.pickReader();
+		return w ? w.pid : 0;
+	}
+
+	/** Is any read pending at all (used by the kernel watchdog)? */
+	hasPendingRead(): boolean {
+		return this.readers.length > 0;
 	}
 
 	private deliverRead(buf: Buffer, off: number, len: number, cb: (err: any, len?: number) => void): void {
 		let n = this.drain(buf, off, len);
-		dbg('tty: read delivered ' + n + ' byte(s)');
+		dbg('tty: read delivered ' + n + ' byte(s) to pid ' + this.lastDeliveredPid + '/pgid ' + this.lastDeliveredPgid);
 		cb(undefined, n);
 	}
 
@@ -387,10 +438,10 @@ export class Tty {
 	 * -EINTR and the caller decides whether to retry.
 	 */
 	interruptReader(): boolean {
-		let w = this.readWaiter;
+		let w = this.pickReader();
 		if (!w)
 			return false;
-		this.readWaiter = null;
+		this.readers.splice(this.readers.indexOf(w), 1);
 		this.line = [];
 		dbg('tty: read interrupted (EINTR)');
 		w.cb(-4 /* EINTR */);
@@ -422,15 +473,19 @@ export class Tty {
 	}
 
 	private releaseReader(): void {
-		if (!this.readWaiter)
+		if (!this.readers.length)
 			return;
 		// a wake-up with an empty queue would be seen by the reader
 		// as EOF -- only release when there are bytes to hand over
 		// (or a pending ^D, which *is* EOF)
 		if (this.queuedBytes === 0 && !this.eofSeen)
 			return;
-		let w = this.readWaiter;
-		this.readWaiter = null;
+		let w = this.pickReader();
+		if (!w)
+			return;
+		this.readers.splice(this.readers.indexOf(w), 1);
+		this.lastDeliveredPgid = w.pgid;
+		this.lastDeliveredPid = w.pid;
 		this.deliverRead(w.buf, w.off, w.len, w.cb);
 	}
 
@@ -479,25 +534,40 @@ export class Tty {
 export class TtyFile implements IFile {
 	tty: Tty;
 	fd: number;
+	// process group / pid of the task that owns this descriptor, so the
+	// tty can tell foreground reads from background ones
+	pgid: () => number;
+	pid: () => number;
 
-	constructor(tty: Tty, fd: number = -1) {
+	constructor(tty: Tty, fd: number = -1, pgid?: () => number, pid?: () => number) {
 		this.tty = tty;
 		this.fd = fd;
+		this.pgid = pgid;
+		this.pid = pid;
+	}
+
+	/**
+	 * Raw-byte write path used by the kernel's pwrite fast path.  Going
+	 * through a Buffer here is unreliable: the bundled Buffer is not a
+	 * Uint8Array, and its indexed access does not always agree with its
+	 * storage, which silently dropped output from nested shells.
+	 */
+	putBytes(data: Uint8Array): void {
+		this.tty.writeBytes(new Uint8Array(data));
 	}
 
 	write(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
-		let data: Uint8Array;
-		if (buf instanceof Uint8Array)
-			data = new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
-		else
-			data = new Uint8Array(utf8ToBytes(String(buf)));
+		let n = buf.length || 0;
+		let data = new Uint8Array(n);
+		for (let i = 0; i < n; i++)
+			data[i] = buf[i] & 0xff;
 		this.tty.writeBytes(data);
-		cb(undefined, data.length);
+		cb(undefined, n);
 	}
 
 	read(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
 		let off = 0;
-		this.tty.read(buf, off, buf.length, pos, cb);
+		this.tty.read(buf, off, buf.length, pos, cb, this.pgid ? this.pgid() : 0);
 	}
 
 	stat(cb: (err: any, stats: any) => void): void {

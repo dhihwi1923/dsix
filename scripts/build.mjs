@@ -73,6 +73,15 @@ execFileSync(process.execPath, [
   path.join(pkgSrc, 'src/dash.js'),
   patchedDash,
 ], { stdio: 'inherit' });
+// A malformed patch must fail the build, not the browser: this
+// actually parses the patched script (it caught a missing brace once).
+try {
+  new Function(fs.readFileSync(patchedDash, 'utf8'));
+} catch (e) {
+  console.error('\nERROR: patched dash does not parse: ' + e.message);
+  process.exit(1);
+}
+
 cpExec(patchedDash, path.join(fsRoot, 'bin/sh'));
 cpExec(patchedDash, path.join(fsRoot, 'usr/bin/sh'));
 fs.rmSync(patchedDash);

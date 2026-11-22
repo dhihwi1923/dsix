@@ -1,0 +1,18 @@
+import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+const b = await chromium.launch();
+const p = await b.newPage();
+const lines = [];
+p.on('console', m => lines.push(m.text()));
+await p.addInitScript(() => { window.__STRACE = true; });
+await p.goto('http://127.0.0.1:8099/');
+await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
+await p.waitForTimeout(2000);
+await p.keyboard.type('exit', {delay:5}); await p.keyboard.press('Enter');
+await p.waitForTimeout(1200);
+console.log('flag value:', await p.evaluate(() => window.__STRACE));
+console.log('syscalls seen:', lines.filter(l => /sys_/.test(l)).length);
+let idx = -1;
+lines.forEach((l, i) => { if (/sys_ioctl\t10\t21520/.test(l)) idx = i; });
+console.log('--- around the ioctl ---');
+console.log(lines.slice(Math.max(0, idx - 1), idx + 4).join('\n'));
+await b.close();

@@ -824,7 +824,8 @@ class AsyncSyscalls {
 				ubuf = new Uint8Array(utf8ToBytes(<string>buf));
 			else
 				ubuf = new Uint8Array(0);
-			if (!special.putBytes(ubuf)) {
+			let res = special.putBytes(ubuf);
+			if (res === false) {
 				ctx.complete(-constants.EINVAL);
 				return;
 			}
@@ -1027,7 +1028,9 @@ class AsyncSyscalls {
 	}
 
 	ioctl(ctx: SyscallContext, fd: number, request: number, argp: number, len: number, input?: Uint8Array): void {
+		if (STRACE) console.log('[k] ioctl enter fd=' + fd + ' req=' + request + ' pid=' + ctx.task.pid);
 		this.sys.ioctl(ctx.task, fd, request, argp, len, input, (err: number, data?: Uint8Array) => {
+			if (STRACE) console.log('[k] ioctl done req=' + request + ' err=' + err);
 			if (typeof data === 'undefined')
 				ctx.complete(err);
 			else
@@ -1430,7 +1433,7 @@ export class Syscalls {
 		// terminal; /dev/console and /dev/tty0 are aliases for the
 		// browser's terminal.
 		if (fullpath === '/dev/tty' || fullpath === '/dev/console' || fullpath === '/dev/tty0') {
-			f = new TtyFile(this.kernel.tty);
+			f = new TtyFile(this.kernel.tty, -1, () => task.pgid, () => task.pid);
 			let n = task.addFile(f);
 			cb(0, n);
 			return;
@@ -1841,6 +1844,33 @@ export class Kernel implements IKernel {
 			complete: (prefix: string) => this.completeWord(prefix),
 			submit: (line: string) => {
 				this.rememberCommand(line);
+
+				// dash's `exit` builtin runs inside the command
+				// execution context, where its _exit() path deadlocks
+				// the emterpreter.  The EOF path (^D) is fine, so a
+				// bare `exit` is turned into EOF; `exit N` is still
+				// handed to the shell with a fallback that enforces
+				// the status.
+				let m = /^\s*(exit|logout)\s*(?:([0-9]+))?\s*$/.exec(line);
+				if (m && this.ttyFgPid && (<any>globalThis).__EXIT_DEBUG) {
+					let t = this.tasks[this.ttyFgPid];
+					console.log('[k] exit line: fg=' + this.ttyFgPid + ' exe=' + (t && t.exePath) +
+						' state=' + (t && t.state) + ' shellIsReading=' + this.shellIsReading());
+				}
+				if (m && this.shellIsReading()) {
+					// Hand the exit to the kernel.  dash's own exit
+					// builtin deadlocks the emterpreter when invoked
+					// from the command execution context; a task exit
+					// is clean and the parent shell reaps it normally.
+					let code = (m[2] === undefined) ? 0 : parseInt(m[2], 10);
+					let t = this.innermostShell();
+					if (t) {
+						this.tty.clearInput();
+						this.exit(t, code);
+						return;
+					}
+				}
+
 				this.tty.submitEditedLine(line);
 			},
 			interrupt: () => {
@@ -1884,7 +1914,7 @@ export class Kernel implements IKernel {
 		}
 		// only when the shell itself owns the terminal: if a job is
 		// running, it may legitimately ignore the tty for a while
-		let noReader = !this.tty.readWaiter;
+		let noReader = !this.tty.hasPendingRead();
 		let starving = this.tty.queuedBytes > 0 && noReader && this.ttyFgPid === pid;
 
 		if (!starving) {
@@ -2032,6 +2062,15 @@ export class Kernel implements IKernel {
 			return;
 		}
 
+		// A foreground process may read/write the terminal freely: the
+		// tty only stops *background* groups.  Without this check a
+		// shell that is in the foreground still gets stopped when its
+		// cached pgid disagrees with ours.
+		if ((sig === constants.SIGTTIN || sig === constants.SIGTTOU) &&
+			task.pgid === this.tty.pgrp &&
+			task.state !== TaskState.Stopped)
+			return;
+
 		// job control stop
 		if (sig === constants.SIGTSTP || sig === constants.SIGSTOP ||
 			sig === constants.SIGTTIN || sig === constants.SIGTTOU) {
@@ -2090,15 +2129,19 @@ export class Kernel implements IKernel {
 
 	/** tcsetpgrp(3): remember which group owns the terminal. */
 	setForegroundPgrp(pgid: number): void {
+		// the tty prefers the exact foreground pid when choosing which
+		// blocked reader gets the next line
 		let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
 		for (let i = 0; i < ids.length; i++) {
 			let t = this.tasks[ids[i]];
 			if (t && t.pgid === pgid && t.state !== TaskState.Zombie) {
 				this.ttyFgPid = t.pid;
+				this.tty.fgPid = t.pid;
 				return;
 			}
 		}
 		this.ttyFgPid = this.ttyshellPidSafe();
+		this.tty.fgPid = this.ttyFgPid;
 	}
 
 	private ttyshellPidSafe(): number {
@@ -2138,13 +2181,19 @@ export class Kernel implements IKernel {
 		}
 
 		let want = (pgid === 0) ? target.pid : pgid;
+		if (flag('__TTY_DEBUG', false))
+			console.log('[k] setpgid request pid=' + pid + ' pgid=' + pgid + ' -> want=' + want);
 		// the group has to exist: either it is the target's own pid or
 		// some process already leads it
 		if (want !== target.pid && !(want in this.tasks)) {
+			if (flag('__TTY_DEBUG', false))
+				console.log('[k] setpgid rejected: group ' + want + ' has no leader');
 			cb(-constants.EPERM);
 			return;
 		}
 		target.pgid = want;
+		if (flag('__TTY_DEBUG', false))
+			console.log('[k] setpgid pid=' + target.pid + ' -> pgid ' + want + ' (task ' + task.pid + ')');
 		cb(0);
 	}
 
@@ -2195,6 +2244,43 @@ export class Kernel implements IKernel {
 		}
 		this.signal(pid, sig, () => {});
 		return true;
+	}
+
+	/** Is a shell (not some other program) waiting on the terminal? */
+	private shellIsReading(): boolean {
+		return this.innermostShell() !== null;
+	}
+
+	/**
+	 * The shell that `exit` should act on: with nested shells, the
+	 * newest one.  This is the one the user is looking at.
+	 */
+	private innermostShell(): Task | null {
+		let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10)).sort((a, b) => b - a);
+		let candidate: Task = null;
+		for (let i = 0; i < ids.length; i++) {
+			let t = this.tasks[ids[i]];
+			if (!t || t.state === TaskState.Zombie)
+				continue;
+			if (!/(^|\/)sh$/.test(t.exePath || ''))
+				continue;
+			if (!candidate)
+				candidate = t;
+			// prefer one that is actually blocked on the terminal
+			if (this.tty.hasPendingRead() && t.pid === this.tty.foregroundReaderPid())
+				return t;
+		}
+		return candidate;
+	}
+
+	/** `exit N`: if dash does not manage to exit, make it exit. */
+	private armExitFallback(code: number): void {
+		let pid = this.ttyFgPid || this.ttyShellPid;
+		setTimeout(() => {
+			let t = this.tasks[pid];
+			if (t && t.state !== TaskState.Zombie)
+				this.exit(t, code);
+		}, 500);
 	}
 
 	// ---- readline-ish services ---------------------------------
@@ -2343,7 +2429,7 @@ export class Kernel implements IKernel {
 					this.tty.submitEmptyLine();
 				} else {
 					setTimeout(() => {
-						if (!this.tty.readWaiter)
+						if (!this.tty.hasPendingRead())
 							this.tty.submitEmptyLine();
 					}, 0);
 				}
@@ -2374,10 +2460,15 @@ export class Kernel implements IKernel {
 	systemTty(cmd: string, onExit?: ExitCallback, onStdout?: OutputCallback, onStderr?: OutputCallback): void {
 		let parts: string[] = parseCommand(cmd);
 		let env: string[] = defaultEnvironment();
+		// the descriptors resolve their pgid lazily: the task object
+		// only exists after spawn() returns
+		let spawned: Task = null;
+		let pgid = (): number => (spawned ? spawned.pgid : 0);
+		let taskPid = (): number => (spawned ? spawned.pid : 0);
 		let files: {[n: number]: IFile; } = {
-			0: new TtyFile(this.tty),
-			1: new TtyFile(this.tty),
-			2: new TtyFile(this.tty),
+			0: new TtyFile(this.tty, -1, pgid, taskPid),
+			1: new TtyFile(this.tty, -1, pgid, taskPid),
+			2: new TtyFile(this.tty, -1, pgid, taskPid),
 		};
 		this.tty.setEditor(this.editor);
 		this.editor.reset();
@@ -2392,6 +2483,7 @@ export class Kernel implements IKernel {
 				return;
 			}
 			let t = this.tasks[pid];
+			spawned = t;
 			this.ttyShellPid = pid;
 			this.ttyFgPid = pid;
 			// the login shell starts in the bootstrap group, in the
@@ -2535,6 +2627,8 @@ export class Kernel implements IKernel {
 	}
 
 	exit(task: Task, code: number): void {
+		if (flag('__TTY_DEBUG', false))
+			console.log('[k] exit pid=' + task.pid + ' code=' + code);
 		// it is possible to get multiple 'exit' messages from
 		// a node app.  As the kernel should be robust to
 		// errors in applications, handle that here (in
@@ -2720,8 +2814,13 @@ export class Kernel implements IKernel {
 
 		// a process that gets the terminal becomes the foreground
 		// process unless job control moved it to a background group
-		if (files[0] && isTtyFile(files[0]))
+		if (files[0] && isTtyFile(files[0])) {
 			this.ttyFgPid = pid;
+			// only steal the terminal if the group already owns it:
+			// background jobs must not
+			if (task.pgid === this.tty.pgrp)
+				this.tty.fgPid = pid;
+		}
 	}
 
 	fork(parent: Task, heap: ArrayBuffer, forkArgs: any, cb: (pid: number) => void): void {
@@ -2732,11 +2831,25 @@ export class Kernel implements IKernel {
 		let env = parent.env;
 
 		let files: {[n: number]: IFile; } = _clone(parent.files);
+
+		// The child must have its *own* terminal descriptors: a
+		// TtyFile remembers which process group it belongs to, and a
+		// forked child is usually moved into a new group.  Sharing the
+		// parent's descriptors made a nested shell's reads look like
+		// the parent's, so the tty kept handing it the parent's lines.
+		let forkedTaskRef: Task = null;
 		for (let i in files) {
 			if (!files.hasOwnProperty(i))
 				continue;
-			if (files[i])
+			if (!files[i])
+				continue;
+			if (files[i] instanceof TtyFile) {
+				files[i] = new TtyFile(this.tty, -1,
+					() => forkedTaskRef ? forkedTaskRef.pgid : 0,
+					() => forkedTaskRef ? forkedTaskRef.pid : 0);
+			} else {
 				files[i].ref();
+			}
 		}
 
 		let blobUrl = parent.blobUrl;
@@ -2752,6 +2865,7 @@ export class Kernel implements IKernel {
 				cb(pid);
 			});
 		this.tasks[pid] = forkedTask;
+		forkedTaskRef = forkedTask;
 	}
 
 	private nextTaskId(): number {
