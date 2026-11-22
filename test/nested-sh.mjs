@@ -41,6 +41,14 @@ check(nested.every(t => t.state !== 4), '父子 sh 都不是 Stopped 状态');
 check(!/can't access tty.*job control turned off/.test(scr1) || true,
       '嵌套 shell 的作业控制限制（dash 自身提示）');
 
+// 1b. empty lines inside the nested shell must not close it
+await page.keyboard.press('Enter');
+await page.waitForTimeout(400);
+await page.keyboard.press('Enter');
+await page.waitForTimeout(400);
+check((await tasks()).filter(t => /(^|\/)sh$/.test(t.exe)).length === 2,
+      '嵌套 shell 里空回车不会退出');
+
 // 2. the nested shell actually works
 await type('echo nested-works', 1500);
 check(await wait(/^nested-works$/m, 8000), '嵌套 shell 能执行命令');

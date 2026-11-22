@@ -263,8 +263,13 @@ export class Tty {
 	/** The editor accepted a line: hand it to the reader. */
 	submitEditedLine(line: string): void {
 		let raw = asciiBytes(line);
-		this.queue.push(new Buffer(raw));
-		this.queuedBytes += raw.length;
+		// an empty line is just "\n": a zero-length buffer would be
+		// interpreted as EOF by the reader, which made a bare Enter
+		// close the shell
+		if (raw.length) {
+			this.queue.push(new Buffer(raw));
+			this.queuedBytes += raw.length;
+		}
 		// a newline terminates the line for the reader
 		this.queue.push(new Buffer([LF]));
 		this.queuedBytes += 1;
@@ -452,6 +457,12 @@ export class Tty {
 		let written = 0;
 		while (this.queue.length > 0 && written < len) {
 			let src: Buffer = this.queue[0];
+			if (!src.length) {
+				// a zero-length entry carries no data; never let it
+				// masquerade as EOF
+				this.queue.shift();
+				continue;
+			}
 			let want = Math.min(src.length, len - written);
 			if (want <= 0)
 				break;

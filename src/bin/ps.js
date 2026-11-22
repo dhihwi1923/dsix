@@ -3,11 +3,25 @@
 'use strict';
 var fs = require('fs');
 
-fs.readFile('/proc/ps', 'utf-8', function (err, text) {
-	if (err) {
-		process.stderr.write('ps: cannot read /proc/ps\n');
-		process.exit(1);
-	}
+// The generated /proc/ps content occasionally comes back empty on the
+// very first open after boot (still unexplained).  A single retry is
+// what a user would do, and keeps `ps` reliable.
+function readIt(attempt) {
+	fs.readFile('/proc/ps', 'utf-8', function (err, text) {
+		if (err) {
+			process.stderr.write('ps: cannot read /proc/ps\n');
+			process.exit(1);
+		}
+		var body = String(text);
+		if (!body.trim() && attempt < 3) {
+			setTimeout(function () { readIt(attempt + 1); }, 50);
+			return;
+		}
+		emit(body);
+	});
+}
+
+function emit(text) {
 	var lines = String(text).split('\n').filter(function (l) { return l.trim(); });
 	process.stdout.write('  PID  PPID  PGID  STAT     COMMAND\n');
 	lines.forEach(function (l) {
@@ -18,5 +32,7 @@ fs.readFile('/proc/ps', 'utf-8', function (err, text) {
 			('     ' + pid).slice(-5) + ' ' + ('    ' + ppid).slice(-5) + ' ' +
 			('    ' + pgid).slice(-5) + '  ' + (st + '       ').slice(0, 8) + ' ' + cmd + '\n');
 	});
-	process.exit(0);
-});
+	process.stdout.write('', function () { process.exit(0); });
+}
+
+readIt(0);

@@ -451,7 +451,8 @@ XmlHttpRequest 后端没有 initialize()（kernel.Boot 里其实是可选调用�
 
 ## 11. 修复记录：`sh` 一敲就被停住（2026-11-22）
 
-**症状**：在提示符下输入 `sh`，得到 `[1] + Stopped (tty input) sh`，嵌套 shell 起不来。
+**症状**：在提示符下输入 `sh`，得到 `[1] + Stopped (tty input) sh`，嵌套 shell 起不来；
+另外**空回车会让 shell 直接退出**。
 
 **四个叠加的原因**，修一个只是把问题推给下一个：
 
@@ -465,6 +466,11 @@ XmlHttpRequest 后端没有 initialize()（kernel.Boot 里其实是可选调用�
 4. **tty 写入走 Buffer 会丢字节**：bundled Buffer 既不是 `Uint8Array`，索引访问又和
    底层存储不一致，导致嵌套 shell 的输出（`echo inside-nested`）被静默吞掉。
    → 内核 pwrite 增加 `putBytes(Uint8Array)` 快路径，与 `/proc` 设备的读路径对称。
+
+**第五个原因（空回车退出的直接原因）**：`submitEditedLine()` 对空行会往队列里塞一个
+**零长度 buffer**，而 `drain()` 把「读到 0 字节」当作 EOF——于是 `process.exit()` 被当成
+`read()` 返回 0，shell 认为输入结束就退出了。修法：空行只投递 `\n`，且 `drain()` 跳过
+零长度条目。回归断言加在 `test/interactive.mjs`（空回车）与 `test/nested-sh.mjs`（嵌套内空回车）。
 
 **顺带发现的 dash 限制**：`exit` 内建在命令执行上下文里调用 `_exit()` 会卡死
 emterpreter（`Ctrl-D` 的 EOF 路径没事）。现在 `exit`/`exit N` 在 tty 层拦下来、

@@ -40,7 +40,7 @@ npm run serve        # http://127.0.0.1:8099
 打开页面就能得到一个可交互的终端。跑回归测试（需要 Playwright + Chromium）：
 
 ```bash
-npm test             # 全部 13 个套件、166 项断言
+npm test             # 全部 13 个套件、172 项断言
 npm run test:one editor   # 只跑某个套件
 npm run audit        # sh 能力审计（27 项）
 ```

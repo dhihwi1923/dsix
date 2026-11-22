@@ -60,6 +60,18 @@ const check = (ok, label) => {
 // 1. the shell comes up and prints a prompt
 check(await waitFor(/^#\s?$/m, 20000), 'shell prompt appears');
 
+// 1b. a bare Enter must not end the session (a zero-length read used
+// to look like EOF and closed the shell)
+const beforeEnter = await page.evaluate(() => Object.keys(window.kernel.tasks).length);
+await page.keyboard.press('Enter');
+await page.waitForTimeout(500);
+await page.keyboard.press('Enter');
+await page.waitForTimeout(500);
+check(await page.evaluate(() => Object.keys(window.kernel.tasks).length) === beforeEnter,
+      '空回车不会让 shell 退出');
+check((await screen()).split('\n').filter((l) => /^#\s?$/.test(l)).length >= beforeEnter,
+      '空回车只是重新出提示符');
+
 // 2. plain command
 failures += (await run('echo hello', /^hello$/m)) ? 0 : 1;
 
