@@ -167,6 +167,11 @@
         termEl.classList.remove('dragover');
       });
     });
+    termEl.addEventListener('dragover', function (e) {
+      if (e.dataTransfer) {
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+      }
+    });
     termEl.addEventListener('drop', function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -378,6 +383,9 @@
   treeListEl.addEventListener('dragover', function (e) {
     e.preventDefault();
     e.stopPropagation();
+    if (e.dataTransfer) {
+      try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+    }
     const row = e.target.closest ? e.target.closest('.row') : null;
     if (row !== dropRow) {
       clearDropHighlight();
