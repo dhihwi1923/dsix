@@ -320,28 +320,30 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 	}
 
 	let table: {[n: number]: Function} = {
+		// read/write go through a staging Uint8Array: a Buffer built
+		// directly on the SharedArrayBuffer accepts writes but does not
+		// hand them back on read, so bytes silently never arrive.
 		3: (fd: number, bufp: number, len: number): void => { // read
-			let buf = bufferAt(bufp, len);
-			sys.pread(task, fd, buf, -1, (err: any, len: number) => {
+			let abuf = new Uint8Array(len);
+			let buf = new Buffer(abuf.buffer);
+			sys.pread(task, fd, buf, -1, (err: any, n: number) => {
 				if (err) {
-					if (typeof err === 'number')
-						len = err;
-					else
-						len = -1;
+					sysret(typeof err === 'number' ? err : -1);
+					return;
 				}
-				sysret(len);
+				if (n > 0)
+					task.heapu8.set(abuf.subarray(0, n), bufp);
+				sysret(n);
 			});
 		},
 		4: (fd: number, bufp: number, len: number): void => { // write
-			let buf = bufferAt(bufp, len);
-			sys.pwrite(task, fd, buf, -1, (err: any, len: number) => {
+			let buf = task.heapu8.subarray(bufp, bufp + len);
+			sys.pwrite(task, fd, buf, -1, (err: any, n: number) => {
 				if (err) {
-					if (typeof err === 'number')
-						len = err;
-					else
-						len = -1;
+					sysret(typeof err === 'number' ? err : -1);
+					return;
 				}
-				sysret(len);
+				sysret(n);
 			});
 		},
 		5: (pathp: number, flags: number, mode: number): void => { // open
@@ -1340,11 +1342,33 @@ export class Syscalls {
 		file.read(buf, pos, cb);
 	}
 
-	pwrite(task: ITask, fd: number, buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
+	pwrite(task: ITask, fd: number, buf: Buffer|Uint8Array, pos: number, cb: (err: any, len?: number) => void): void {
 		let file = task.files[fd];
 		if (!file) {
 			cb(-constants.EBADF);
 			return;
+		}
+
+		// devices (ttys, /dev, /proc) take the bytes directly.  A Buffer
+		// over a SharedArrayBuffer reads back as zeros, so the sync
+		// syscall path hands over a plain Uint8Array instead.
+		let device: any = file;
+		if (typeof device.putBytes === 'function') {
+			let u8 = (buf instanceof Uint8Array) ? <Uint8Array>buf : new Uint8Array(buf as any);
+			if (device.putBytes(u8) === false) {
+				cb(-constants.EINVAL);
+				return;
+			}
+			cb(undefined, u8.length);
+			return;
+		}
+		// pipes and regular files want a real Buffer; copy out of the
+		// shared heap first (a view into it cannot be `.copy()`d later)
+		if (!(buf instanceof Buffer)) {
+			let u8 = <Uint8Array>buf;
+			let ab = new ArrayBuffer(u8.byteLength);
+			new Uint8Array(ab).set(u8);
+			buf = new Buffer(ab);
 		}
 
 		if (typeof pos !== 'number')

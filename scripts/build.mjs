@@ -147,6 +147,13 @@ if (fs.existsSync(srcBin)) {
 }
 log(nExtra + ' local programs');
 
+// C programs: compiled with Emscripten into wasm2js JS and linked with
+// the Browsix host layer (see scripts/build-c.mjs).  Skipped when no
+// emscripten is installed.
+const { buildCPrograms } = await import('./build-c.mjs');
+const nC = buildCPrograms(path.join(fsRoot, 'usr/bin'), log);
+if (nC) log(nC + ' C programs');
+
 // a few files that make the system feel less empty
 fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '\n  Browsix — a POSIX system in your browser\n\n' +

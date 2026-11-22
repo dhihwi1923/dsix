@@ -251,8 +251,54 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 - ✅ 文件工具：`ls -la`（长格式）、`cp mv rm mkdir rmdir touch stat`、`du`、`df`、
   `basename dirname realpath`、`md5sum sha1sum`
 - ✅ 实用工具：`env which date time sleep seq id whoami uname hostname stty clear help`
+- ✅ **C 程序**：`hello-c`、`cat-c` 由 Emscripten 编成 JS 后作为普通进程运行（见下节）
 - ✅ 大文件管道字节精确（561294 字节经 1 跳、2 跳管道后仍然一致）
 - ✅ 前台任务 `^C` 中断，退出码 127/130/141 正确
+
+## 写 C 程序（实验性）
+
+系统里没有编译器，但**可以跑用 C 编译出来的程序**：C 被编译成 JavaScript，
+作为普通进程进内核。现有的 `hello-c`、`cat-c` 就是 `src/c/*.c` 编出来的。
+
+```bash
+# 一次性装工具链（~350 MB）
+git clone --depth 1 https://github.com/emscripten-core/emsdk ~/emsdk
+cd ~/emsdk && ./emsdk install latest && ./emsdk activate latest
+
+cd browsix-posix
+cat > src/c/echo2.c <<'EOF'
+#include <stdio.h>
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) printf("%s%s", i > 1 ? " " : "", argv[i]);
+    printf("\n");
+    return 0;
+}
+EOF
+npm run build        # → dist/fs/usr/bin/echo2
+```
+
+构建时 `scripts/build-c.mjs` 做的事：
+
+1. `emcc -sWASM=0`：C → **wasm2js 输出的 JavaScript**（不是 wasm，这个内核跑 wasm 要过 `ld.js`，
+   那条路没验证过；JS 是确定能跑的）。
+2. 把模块的 `new ArrayBuffer(N)` 换成 `SharedArrayBuffer`，于是 C 里的每个指针
+   都是内核能直接读写的偏移量。
+3. 把 WASI / Emscripten 的 syscall 进口（`fd_read`、`fd_write`、`syscall_openat` …）
+   换成 `src/runtime/browsix-wasi.js` 里的实现，它们走内核的**同步 syscall 通道**
+   （`personality(PER_BLOCKING)` + `Atomics.wait`）。
+4. 拼上主机层，生成一个自包含的可执行文件。
+
+所以 `printf()` 是**真的阻塞**到内核把字节写进 tty 才返回 —— 这是可以用普通 C 写程序的原因，
+不需要 callback 化，也不需要 asyncify。
+
+命名冲突时加 `-c`：`cat.c` 编出来是 `cat-c`，因为手写的 JS `cat` 更完整（大文件、错误文案）。
+
+**限制**（都是真的，不是 TODO 措辞）：
+
+- 不能 `fork()`：同步 syscall 表里没有它（fork 要复制 JS 栈，只有 emterpreter 做得到）。
+- 没有 `symlink`/`dlopen`/线程；`socket` 只有异步版本，C 里用不了。
+- 堆固定 16 MiB，`-sALLOW_MEMORY_GROWTH=0`（共享内存不能长大）。
+- 一个程序 = 一个 worker，启动约 30 ms，`main` 返回后进程退出。
 
 ## 完整的 sh 规划
 

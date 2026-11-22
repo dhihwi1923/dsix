@@ -3,3 +3,4 @@ dist/
 .npmcache/
 test/*.png
 upstream/
+toolchain/
