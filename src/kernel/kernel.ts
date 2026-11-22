@@ -3081,6 +3081,7 @@ export class Kernel implements IKernel {
 		this.lastPid = id;
 		return id;
 	}
+
 }
 
 export enum TaskState {
@@ -3145,6 +3146,11 @@ export class Task implements ITask {
 	onExit: ExitCallback;
 
 	priority: number;
+
+	// identity, learned from the environment at exec time (there is no
+	// auth layer below this; su/passwd maintain /etc/shadow)
+	uid: number = 1000;
+	gid: number = 1000;
 
 	// POSIX process group.  Inherited from the parent; setpgid(2) can
 	// move a process (or a child, before it execs) into another group.
@@ -3478,6 +3484,7 @@ export class Task implements ITask {
 		this.args = this.pendingArgs;
 		this.env = this.pendingEnv;
 		this.exePath = this.pendingExePath;
+		this.applyIdentity();
 		this.pendingArgs = undefined;
 		this.pendingEnv = undefined;
 		this.pendingExePath = undefined;
@@ -3634,6 +3641,16 @@ export class Task implements ITask {
 			console.log('[' + this.pid + '|' + msg.id + '] \tDONE' + add); // ' + JSON.stringify(msg));
 		}
 		this.worker.postMessage(msg, transferrable || []);
+	}
+
+	/** uid/gid come from BROWSIX_UID / BROWSIX_GID, defaulting to 1000. */
+	applyIdentity(): void {
+		const num = (v: any, dflt: number): number => {
+			const n = parseInt(v, 10);
+			return isFinite(n) ? n : dflt;
+		};
+		this.uid = num(this.env && this.env['BROWSIX_UID'], 1000);
+		this.gid = num(this.env && this.env['BROWSIX_GID'], 1000);
 	}
 
 	exit(code: number): void {

@@ -187,6 +187,9 @@ fs.writeFileSync(path.join(fsRoot, 'etc/browsix-release'),
   'MACHINE=wasm/js\n' +
   'OS=Browsix-Reborn\n');
 log('release: ' + RELEASE);
+// no password for root by default: `su` works out of the box, `passwd`
+// sets one
+fs.writeFileSync(path.join(fsRoot, 'etc/shadow'), 'root:\nbrowsix:\n');
 fs.writeFileSync(path.join(fsRoot, 'etc/passwd'),
   'root:x:0:0:root:/root:/bin/sh\nbrowsix:x:1000:1000:Browsix:/home/browsix:/bin/sh\n');
 

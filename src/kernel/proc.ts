@@ -176,6 +176,8 @@ function pidFile(env: ProcEnv, pid: number, file: string): ProcFileInfo | null {
 		return { names: null, content: comm + '\n' };
 	case 'status': {
 		const ppid = t.parent ? t.parent.pid : 0;
+		const uid = num(t.uid);
+		const gid = num(t.gid);
 		return {
 			names: null,
 			content: [
@@ -184,8 +186,8 @@ function pidFile(env: ProcEnv, pid: number, file: string): ProcFileInfo | null {
 				'Pid:\t' + pid,
 				'PPid:\t' + ppid,
 				'Pgrp:\t' + num(t.pgid),
-				'Uid:\t1000\t1000\t1000\t1000',
-				'Gid:\t1000\t1000\t1000\t1000',
+				'Uid:\t' + uid + '\t' + uid + '\t' + uid + '\t' + uid,
+				'Gid:\t' + gid + '\t' + gid + '\t' + gid + '\t' + gid,
 				'Threads:\t1',
 				'VmSize:\t    0 kB',
 				'VmRSS:\t    0 kB',

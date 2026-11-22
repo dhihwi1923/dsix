@@ -68,6 +68,17 @@ check(await run('uname -m', /wasm\/js\s*$/m), 'uname -m');
 check(await run('uname -o', /Browsix-Reborn\s*$/m), 'uname -o');
 check(await run('uname -a', /#?\s*Browsix browsix 0\.9\.2-rb-[0-9a-f]+ \S+ wasm\/js Browsix-Reborn\s*$/m), 'uname -a 六项齐全且顺序正确');
 check(await run('uname -sr', /#?\s*Browsix 0\.9\.2-rb-[0-9a-f]+\s*$/m), 'uname 可组合选项');
+check(await run('tty', /^\/dev\/tty$/m), 'tty 打印设备名');
+check(await run('uptime', /^\s*\d\d:\d\d:\d\d up /m), 'uptime 格式正确');
+check(await run('id', /uid=1000\(browsix\)/), 'id 是普通用户');
+check(await run('whoami', /^browsix$/m), 'whoami 是 browsix');
+check(await run('su -c "id"', /uid=0\(root\) gid=0\(root\)/), 'su 切换到 root');
+check(await run('su -c "whoami"', /^root$/m), 'su -c 里 whoami 是 root');
+check(await run('su -c "cat /proc/self/status" | head -8', /Uid:\s+0\s/m), 'root 进程的 /proc 状态是 uid 0');
+check(await run('su nosuchuser', /does not exist/m), 'su 不存在的用户会报错');
+check(await run('passwd root; echo "rc=$?"', /rc=1/m), '普通用户不能改 root 密码');
+await run('su -c "echo root: > /etc/shadow; echo browsix: >> /etc/shadow"');
+check(await run('cat /etc/shadow', /root:\s*$/m), '/etc/shadow 存在且格式正确');
 check(await run('id', /uid=1000/), 'id');
 check(await run('whoami', /^browsix$/m), 'whoami');
 // kill: a background sleep, then kill it through /proc/kill.

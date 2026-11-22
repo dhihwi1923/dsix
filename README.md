@@ -1,3 +1,20 @@
+## 用户与身份
+
+| 命令 | 行为 |
+|---|---|
+| `tty` | 打印 `/dev/tty`；stdin 不是终端时输出 `not a tty` 并退出 1 |
+| `uptime` | 读 `/proc/uptime` + `/proc/loadavg`，格式 ` 20:11:05 up 12 min,  1 user,  load average: …` |
+| `su [-c CMD] [USER]` | 默认切 root；有口令就提示，`-c` 跑一条命令 |
+| `passwd [USER]` | 改口令；改别人的（非 root）会被拒，非 root 改自己要先验旧口令 |
+
+身份是真的（不是只改环境变量）：内核在 `exec` 时从 `BROWSIX_UID/GID` 取出
+uid/gid 存进 `Task`，`/proc/<pid>/status` 读的就是它，`id`/`whoami` 也读 `/proc/self/status`。
+所以 `su -c id` 得到的是 **`uid=0(root)`**，而 `su -c 'cat /proc/self/status'` 里的
+`Uid:` 也是 0。
+
+口令存在 `/etc/shadow`（`<salt>$<djb2>` 格式，**不是**密码学安全的哈希——这里没有对手，
+只有"两次输入是否一致"），`su`/`passwd` 通过 `/proc/tty/echo` 关闭回显再读口令。
+
 ## /proc
 
 内核合成一个像样的 procfs（不是空目录）：
@@ -303,7 +320,8 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
   `uniq -cdu`、`tr -ds`、`diff`、`head/tail/wc`
 - ✅ 文件工具：`ls -la`（长格式）、`cp mv rm mkdir rmdir touch stat`、`du`、`df`、
   `basename dirname realpath`、`md5sum sha1sum`
-- ✅ 实用工具：`env which date time sleep seq id whoami uname hostname stty clear help`
+- ✅ 实用工具：`env which date time sleep seq id whoami uname hostname tty uptime stty clear help`
+- ✅ 身份：`su`（切 root，口令来自 `/etc/shadow`）、`passwd`（改口令，非 root 需验旧口令）
 - ✅ `uname -a` → `Browsix browsix 0.9.2-rb-<提交> <提交时间> wasm/js Browsix-Reborn`
   （`-s -n -r -v -m -o` 单独可用；值由构建时生成的 `/etc/browsix-release` 提供）
 - ✅ **C 程序**：`hello-c`、`cat-c` 由 Emscripten 编成 JS 后作为普通进程运行（见下节）
