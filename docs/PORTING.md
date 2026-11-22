@@ -255,4 +255,10 @@ fork.waitpid(pid, function (st) { console.log('child exited', st.code); });
 - 默认关闭，必须 `BROWSIX_FORK=1`（或 `fork.fork({force:true})`）
 - 语义差别：fork 之前代码会跑两次；子进程看不到父进程的变量；打开的 fd、
   cwd、argv 是继承的
+- 子进程用一个"第几次 fork"的索引来定位自己（`BROWSIX_FORK_INDEX`），所以
+  `fork(); fork();` 这种模式也能对上号，不会变成每个子进程都继续 fork
+- `fork.waitpid(pid, cb)` 的回调是 `(code, signal)`；已经退出的子进程也能等到
+- 局限：`process.exit()` 在当前 JS 回合里不是立即中断的，所以子进程分支里
+  执行完 `process.exit()` 之后如果再调用 `fork()` 会返回 -1 而不是再造一个
+  子进程
 - 演示：`BROWSIX_FORK=1 fork-demo`

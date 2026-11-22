@@ -133,6 +133,82 @@ replaceOnce(
   `function _require(moduleName) {`,
   `var modFork = (function () {
     var children = {};
+    var api = { count: 0, pid: 0 };
+    // Which fork() call this process is: the child re-executes the whole
+    // program, so it has to know after how many fork() calls it starts
+    // being the child.  Read lazily -- process.env is filled in by the
+    // runtime's init(), which runs after this module is evaluated.
+    var target = -1, targetReady = false;
+    function initTarget() {
+        if (targetReady) return;
+        targetReady = true;
+        target = parseInt(process.env.BROWSIX_FORK_INDEX || '-1', 10);
+        if (target >= 0) delete process.env.BROWSIX_FORK_INDEX;
+    }
+
+    api.fork = function (opts) {
+        initTarget();
+        var n = api.count++;
+        if (target >= 0 && n === target) {
+            // process.exit() in this runtime does not stop the current
+            // turn, so guard against the child running on to the next
+            // fork() and spawning a duplicate grandchild
+            api._isChild = true;
+            return 0;
+        }
+        if (api._isChild) {
+            api.error = 'fork: this process is already the child; call exit()';
+            return -1;
+        }
+        if (target >= 0 && n < target)
+            return 100000 + n;          // pretending: this call was the parent's
+        var v = process.env.BROWSIX_FORK;
+        if (!(v === '1' || v === 'yes' || v === 'true' || (opts && opts.force))) {
+            api.error = 'fork: disabled -- set BROWSIX_FORK=1 to enable the emulation';
+            return -1;
+        }
+        var cp = _require('child_process');
+        var argv = process.argv.slice(1);
+        if (!argv.length) { api.error = 'fork: nothing to re-execute'; return -1; }
+        var env = {};
+        for (var k in process.env) env[k] = process.env[k];
+        env.BROWSIX_FORK_INDEX = String(n);
+        try {
+            var child = cp.spawn(argv[0], argv.slice(1), { stdio: [0, 1, 2], env: env });
+            var pid = child.pid;
+            if (pid === undefined || pid === null) {
+                api._next = (api._next || 0) + 1;
+                pid = 100000 + api._next;
+            }
+            children[pid] = child;
+            return pid;
+        } catch (e) {
+            api.error = 'fork: ' + (e && e.message ? e.message : e);
+            return -1;
+        }
+    };
+    // waitpid(pid, cb); pid < 0 waits for any child.  The status is
+    // decoded like wait(2):  code >= 0 for a normal exit,
+    // 128 + signal for a signal death.
+    api.waitpid = function (pid, cb) {
+        var target2 = pid;
+        var known = Object.keys(children);
+        if (target2 < 0 && known.length === 1) target2 = Number(known[0]);
+        var c = children[target2];
+        if (!c) { cb(-1, 0); return; }
+        // the child may already be gone by the time we wait
+        if (c.exitCode !== undefined && c.exitCode !== null)
+            return cb(c.exitCode, 0);
+        c.on('exit', function (code, signal) {
+            if (signal) return cb(-1, 128 + signal);
+            cb(code === null || code === undefined ? -1 : code, 0);
+        });
+    };
+    return api;
+})();
+function _require(moduleName) {`,
+  `var modFork = (function () {
+    var children = {};
     var api = {};
     api.fork = function (opts) {
         if (process.env.BROWSIX_FORK_CHILD === '1') {
