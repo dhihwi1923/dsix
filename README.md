@@ -310,6 +310,29 @@ WASI 函数照旧落到底层同步 syscall。模块内存是**私有**的，所
 64 KiB SharedArrayBuffer 做中转 —— 想要零拷贝就得用 shared memory 导入，
 那要求整个 sysroot 用 atomics 重编（`-pthread`），代价大于收益。
 
+### 编一个自己的 C 程序
+
+两种方式，都在宿主机上编，产物是系统里的普通可执行文件：
+
+```bash
+npm run cc -- hello.c        # 真 WebAssembly（wasi-sdk）
+npm run cc-js -- hello.c     # Emscripten wasm2js，产物是 JavaScript
+```
+
+两者都会落到 `dist/fs/usr/bin/` 并登记进 `index.json`，**刷新页面**后直接运行。
+重名会自动加后缀（`-w` / `-js`），`-o NAME` 可以指定名字。
+
+| | `npm run cc`（wasm） | `npm run cc-js`（JS） |
+|---|---|---|
+| 产物大小（demo.c） | 55 KB（32 KB wasm） | 237 KB |
+| 启动 | ~29 ms | ~20–30 ms（持平，瓶颈是进程创建） |
+| 文件 I/O | 走 WASI `path_open` | 走 Emscripten syscall 层 |
+| 依赖 | wasi-sdk | emscripten |
+
+启动时间两者差不多，因为真正的成本是 fork/worker，不是解析。
+选 wasm 的理由是体积小、内存模型干净；选 JS 的理由是 Emscripten 的 libc 更完整
+（例如 `getaddrinfo`、部分 locale 行为）。
+
 ### C 工具（真 wasm，带文件 I/O）
 
 `src/c/*.c` 里有 13 个用 **wasi-sdk** 编译的工具，装成 `<name>-w`：

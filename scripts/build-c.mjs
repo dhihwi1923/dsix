@@ -38,7 +38,7 @@ const harness = fs.readFileSync(harnessPath, 'utf8');
 const implemented = new Set(
 	[...harness.matchAll(/^\s*wasi\.([A-Za-z0-9_]+) = /gm)].map((m) => m[1]));
 
-function compile(emcc, src, outDir) {
+export function compileC(emcc, src, outDir) {
 	const base = path.basename(src, '.c');
 	const tmp = path.join(outDir, '.' + base + '.emcc.js');
 	const args = [
@@ -90,7 +90,7 @@ export function buildCPrograms(outDir, log = () => {}) {
 	let n = 0;
 	for (const f of fs.readdirSync(cSrc).sort()) {
 		if (!f.endsWith('.c')) continue;
-		const { name, code } = compile(emcc, path.join(cSrc, f), root);
+		const { name, code } = compileC(emcc, path.join(cSrc, f), root);
 		// a C program never silently replaces a hand-written tool: the
 		// JavaScript ones (cat, ls, ...) are more complete.  A name
 		// clash gets a "-c" suffix instead.
