@@ -3264,6 +3264,24 @@ export class Task implements ITask {
 		}
 		if (path[0] !== '/')
 			path = resolve(this.cwd, path);
+		// kernel-owned directories (/dev, /proc, /proc/<pid>) do not exist
+		// on disk, so stat() would say ENOENT; they are real directories
+		// as far as a process is concerned
+		if (isSyntheticDir(path) || path === '/proc') {
+			this.cwd = path;
+			cb(0);
+			return;
+		}
+		let pn = procLookup(this.kernel.procEnv(), path, this);
+		if (pn) {
+			if (pn.names) {
+				this.cwd = path;
+				cb(0);
+			} else {
+				cb(-constants.ENOTDIR);
+			}
+			return;
+		}
 		// make sure we are chdir'ing into a (1) directory
 		// that (2) exists
 		this.kernel.fs.stat(path, (err: any, stats: any) => {

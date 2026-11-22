@@ -68,6 +68,19 @@ check(/No such file or directory/.test(await screen()) && /rc=1/.test(await scre
 await run('cat /proc/stat');
 check(/^cpu\s+\d+/m.test(await screen()) && /^processes \d+$/m.test(await screen()), '/proc/stat 有 cpu 与 processes');
 
+// cd into kernel-owned directories (they have no on-disk inode)
+await run('cd /proc && pwd');
+check(/^\/proc$/m.test(await screen()), '可以 cd /proc');
+await run('cat version | head -1');
+check(/^Browsix version /m.test(await screen()), '在 /proc 里可以用相对路径');
+await run('cd /proc/self && pwd && ls');
+check(/^\/proc\/self$/m.test(await screen()) && /cmdline/.test(await screen()), '可以 cd /proc/self');
+await run('cd /dev && ls');
+check(/null/.test(await screen()), '可以 cd /dev');
+await run('cd /bin && ls');
+check(/\bsh\b/.test(await screen()), '普通目录不受影响（cd /bin）');
+await run('cd /');
+
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 
 if (fails) { console.log(fails + ' failure(s)'); process.exit(1); }
