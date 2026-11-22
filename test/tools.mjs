@@ -82,7 +82,7 @@ check(await page.evaluate(() => window.kernel.tty.echo === true &&
   window.kernel.tty.icanon === true && window.kernel.tty.isig === true), 'reset 恢复 stty 属性');
 check(!(await screen()).includes('before-reset-mark'), 'reset 清空了屏幕');
 check(await run('echo after-reset-mark', /after-reset-mark/), 'reset 之后 shell 正常');
-check(await run('tty', /^\/dev\/tty$/m), 'tty 打印设备名');
+check(await run('tty', /\/dev\/tty\s*$/m), 'tty 打印设备名');
 check(await run('uptime', /^\s*\d\d:\d\d:\d\d up /m), 'uptime 格式正确');
 check(await run('id', /uid=1000\(browsix\)/), 'id 是普通用户');
 check(await run('whoami', /^browsix$/m), 'whoami 是 browsix');

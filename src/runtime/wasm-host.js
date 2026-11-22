@@ -147,7 +147,9 @@
 		return ESUCCESS;
 	};
 
-	wasi.fd_close = function (fd) { return toWasi(syscallSync(6, fd, 0, 0, 0, 0, 0)); };
+	wasi.fd_close = function (fd) {
+		return toWasi(syscallSync(6, fd, 0, 0, 0, 0, 0));
+	};
 
 	wasi.fd_seek = function (fd, offset, whence, out) {
 		// real wasm passes the i64 offset as a BigInt (wasm2js splits it

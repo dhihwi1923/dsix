@@ -279,6 +279,7 @@ export class Tty {
 		this.icanon = true;
 		this.isig = true;
 		this.eofSeen = false;
+		this.lastLineText = '';   // the prompt the editor repaints behind
 		this.clearInput();
 		if (this.editor)
 			this.editor.reset();

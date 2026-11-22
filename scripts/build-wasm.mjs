@@ -32,11 +32,12 @@ export function findWasiSdk() {
 	return null;
 }
 
-function compile(emcc, src, outDir) {
+function compile(emcc, src, outDir, isCxx = false) {
 	const base = path.basename(src, '.c');
 	const wasm = path.join(outDir, '.' + base + '.wasm');
 	execFileSync(emcc, [
 		src, '-Os',
+		...(isCxx ? ['-fno-exceptions'] : []),
 		'-o', wasm,
 		'-Wl,--strip-all',
 		'--sysroot=' + path.join(path.dirname(path.dirname(emcc)), 'share/wasi-sysroot'),
@@ -60,7 +61,7 @@ function compile(emcc, src, outDir) {
 }
 
 // WASI functions the host implements (see src/runtime/wasm-host.js)
-const knownImports = new Set([
+export const knownImports = new Set([
 	'memory', 'abort', 'emscripten_resize_heap',
 	'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
 	'fd_write', 'fd_read', 'fd_close', 'fd_seek', 'fd_fdstat_get',
@@ -78,8 +79,11 @@ export function buildWasmPrograms(outDir, log = () => {}) {
 	if (!fs.existsSync(srcDir)) return 0;
 	let n = 0;
 	for (const f of fs.readdirSync(srcDir).sort()) {
-		if (!f.endsWith('.c')) continue;
-		const { name, code, wasmSize } = compile(emcc, path.join(srcDir, f), root);
+		if (!/\.(c|cc|cpp|cxx)$/.test(f)) continue;
+		const src = path.join(srcDir, f);
+		const isCxx = /\.(cc|cpp|cxx)$/.test(f);
+		const cc = isCxx ? emcc.replace(/clang$/, 'clang++') : emcc;
+		const { name, code, wasmSize } = compile(cc, src, root, isCxx);
 		let installAs = name + '-w';
 		fs.writeFileSync(path.join(outDir, installAs), code, { mode: 0o755 });
 		log(installAs + ' (wasm, ' + wasmSize + ' B)');

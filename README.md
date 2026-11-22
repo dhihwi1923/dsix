@@ -476,7 +476,7 @@ hello
 - 二进制文件按字节写入，不会被当成文本损坏。
 - 上传内容**不会持久化**（刷新即失），和 `echo > file` 写到可写层是同一件事。
 
-## 写 C 程序（实验性）
+## 写 C/C++ 程序（详细文档：[docs/PORTING.md](docs/PORTING.md)）
 
 系统里没有编译器，但**可以跑用 C 编译出来的程序**：C 被编译成 JavaScript，
 作为普通进程进内核。现有的 `hello-c`、`cat-c` 就是 `src/c/*.c` 编出来的。
@@ -597,6 +597,8 @@ shell 会一直等一个已经跑完的子进程。
 当前 dash 的脚本语义已经实测 26/27 通过，但「完整」还差交互层（历史/行编辑/补全）、
 termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工具。
 详见 [docs/PLAN-SH.md](docs/PLAN-SH.md)，能力基线用 `npm run audit` 复现。
+
+自己写 C/C++ 程序请看 [docs/PORTING.md](docs/PORTING.md)。
 
 ## 还不能做什么（下一步）
 

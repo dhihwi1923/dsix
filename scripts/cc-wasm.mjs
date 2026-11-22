@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { knownImports } from './build-wasm.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -56,8 +57,11 @@ if (!src) fail('no source file (try: npm run cc -- hello.c)');
 src = path.resolve(src);
 if (!fs.existsSync(src)) fail('no such file: ' + src);
 
-const clang = findClang();
+let clang = findClang();
 if (!clang) fail('no wasi-sdk found (set WASI_SDK=/path/to/wasi-sdk)');
+const isCxx = /\.(cc|cpp|cxx|C)$/.test(src);
+if (isCxx)
+	clang = clang.replace(/clang$/, 'clang++');
 
 const binDir = path.join(dist, 'fs/usr/bin');
 if (!fs.existsSync(binDir))
@@ -65,8 +69,9 @@ if (!fs.existsSync(binDir))
 
 const name = outName || path.basename(src, '.c');
 const tmp = path.join(root, 'dist/.cc.wasm');
+const cxxFlags = isCxx ? ['-fno-exceptions'] : [];
 execFileSync(clang, [
-	src, '-Os', '-o', tmp, '-Wl,--strip-all',
+	src, '-Os', ...cxxFlags, '-o', tmp, '-Wl,--strip-all',
 	'--sysroot=' + path.join(path.dirname(path.dirname(clang)), 'share/wasi-sysroot'),
 ], { stdio: ['ignore', 'inherit', 'pipe'] });
 
@@ -74,6 +79,13 @@ const bin = fs.readFileSync(tmp);
 fs.rmSync(tmp);
 
 const mod = new WebAssembly.Module(bin);
+const missing = WebAssembly.Module.imports(mod)
+	.map((i) => i.name)
+	.filter((n) => !knownImports.has(n));
+if (missing.length)
+	fail('this program needs WASI calls the host does not implement:\n' +
+		'  ' + missing.join(', ') + '\n' +
+		'  (directory listing via opendir/readdir is the usual culprit)');
 const exports = WebAssembly.Module.exports(mod).map((e) => e.name);
 if (!exports.includes('memory') || !exports.includes('_start'))
 	fail('compiled module does not export memory+_start');
