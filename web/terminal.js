@@ -66,8 +66,12 @@
       }
       kernel = k;
       window.kernel = k;
-      setStatus('on', '就绪 — 浏览器内的 POSIX 环境');
-      startShell();
+      setStatus('', '正在恢复上次的文件…');
+      // replay the snapshot before the shell starts, so `ls` already shows it
+      k.restorePersist(function () {
+        setStatus('on', '就绪 — 浏览器内的 POSIX 环境');
+        startShell();
+      });
     }, { readOnly: false });
   }
 
@@ -159,6 +163,23 @@
     });
   }
 
+  // Best effort: IndexedDB writes are async, so this only helps when the
+  // browser grants us a moment; the 1.5 s periodic flush is the real one.
+  let flushTimer = 0;
+  function flushSoon() {
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(function () {
+      if (kernel && kernel.flushPersist) kernel.flushPersist();
+    }, 400);
+  }
+  window.addEventListener('pagehide', function () {
+    if (kernel && kernel.flushPersist) kernel.flushPersist();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden' && kernel && kernel.flushPersist)
+      kernel.flushPersist();
+  });
+
   function startShell() {
     kernel.attachTerminal({
       rows: term.rows,
@@ -221,6 +242,15 @@
       }, 300);
     });
   }
+
+  const clearBtn = document.getElementById('btn-clear');
+  if (clearBtn) clearBtn.addEventListener('click', function () {
+    if (!kernel || !kernel.clearPersisted) return;
+    clearBtn.disabled = true;
+    kernel.clearPersisted(function () {
+      location.reload();
+    });
+  });
 
   document.getElementById('btn-restart').addEventListener('click', function () {
     if (shellPid) {

@@ -1,0 +1,63 @@
+// Files written in one page load must still be there after a reload.
+import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 } });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+const base = process.argv[2] || 'http://127.0.0.1:8099/';
+
+const screen = () => page.evaluate(() => {
+  const b = window.__term.buffer.active; const L = [];
+  for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) L.push(l.translateToString(true)); }
+  while (L.length && !L[L.length - 1].trim()) L.pop();
+  return L.join('\n');
+});
+const wait = async (re, t = 20000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
+async function run(cmd, t = 25000) {
+  await page.keyboard.type(cmd, { delay: 2 });
+  await page.keyboard.press('Enter');
+  const s = Date.now();
+  while (Date.now() - s < t) {
+    const lines = (await screen()).split('\n');
+    if (lines[lines.length - 1] === '# ') return true;
+    await page.waitForTimeout(150);
+  }
+  return false;
+}
+let fails = 0;
+const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
+
+async function boot() {
+  await page.goto(base);
+  await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
+  await wait(/^#\s?$/m, 20000);
+}
+
+await boot();
+await run('cd /home/browsix');
+await run('echo persisted-value > keep.txt');
+await run('mkdir keepdir; echo inner > keepdir/inner.txt');
+// let the debounced flush (1.5 s) run
+await page.waitForTimeout(2500);
+
+await boot();
+check(await run('cat /home/browsix/keep.txt'), '重载后文件还在');
+check(/persisted-value/.test(await screen()), '内容一致');
+check(await run('ls /home/browsix/keepdir'), '重载后目录还在');
+check(await run('cat /home/browsix/keepdir/inner.txt'), '子目录里的文件也在');
+await run('rm /home/browsix/keep.txt');
+await page.waitForTimeout(2500);
+await boot();
+await run('ls /home/browsix');
+check(!/keep\.txt/.test(await screen()), '删除也会被持久化');
+// BrowserFS 0.5's sync XHR layer throws "value is out of bounds" when the
+// overlay probes a path that only exists in the writable layer.  It is
+// internal to BrowserFS and does not affect the restored file, so ignore
+// exactly that message.
+const realErrors = errors.filter(e => !/value is out of bounds/.test(e));
+check(realErrors.length === 0, '无未捕获页面错误' + (realErrors.length ? ': ' + realErrors[0] : ''));
+
+if (fails) { console.log(fails + ' failure(s)'); process.exit(1); }
+console.log('ALL PASS');
+await browser.close();

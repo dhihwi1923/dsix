@@ -21,6 +21,7 @@ import { Tty, TtyFile, TtyOptions, TCGETS, TCSETS, TCSETSW, TCSETSF,
 import { ExitCallback, OutputCallback, SyscallContext, SyscallResult,
 	Syscall, ConnectCallback, IKernel, ITask, IFile, Environment } from './types';
 
+import { saveTree, loadTree, clearTree } from './persist';
 import { HTTPParser } from './http_parser.cjs';
 import * as bfs from 'browserfs-browsix-tmp';
 import * as marshal from 'node-binary-marshal';
@@ -1903,6 +1904,11 @@ export class Kernel implements IKernel {
 	// detect the symptom -- user input queued with nobody reading it
 	// -- and reap the process so the session can recover.
 	watchdogTimer: any = null;
+	// persistence of the writable layer (see persist.ts)
+	writableFs: any = null;
+	persistDirty: boolean = false;
+	persistTimer: any = null;
+	persistSaving: boolean = false;
 	wedgedSince: number = 0;
 	onWedged: (pid: number) => void = null;
 
@@ -2036,6 +2042,55 @@ export class Kernel implements IKernel {
 	// The front-end calls attachTerminal() with a sink that receives
 	// everything processes write to the tty, then input() with raw
 	// keyboard bytes, and resize() when the viewport changes.
+
+	// ---- writable-layer persistence ---------------------------
+
+	/** Start the periodic snapshot timer (called once the fs is mounted). */
+	startPersistence(): void {
+		if (this.persistTimer === null && typeof setInterval !== 'undefined')
+			this.persistTimer = setInterval(() => this.flushPersist(), 1500);
+	}
+
+	markPersistDirty(): void {
+		this.persistDirty = true;
+	}
+
+	/** Snapshot the writable layer into IndexedDB (debounced). */
+	flushPersist(cb?: (err?: any) => void): void {
+		if (!this.persistDirty || this.persistSaving) {
+			if (cb)
+				cb();
+			return;
+		}
+		this.persistSaving = true;
+		this.persistDirty = false;
+		saveTree(this.fs, (err?: any) => {
+			this.persistSaving = false;
+			if (err) {
+				this.persistDirty = true;
+				console.warn('[persist] save failed:', err);
+			}
+			if (cb)
+				cb(err);
+		});
+	}
+
+	/** Replay the saved tree into the writable layer (call before the shell). */
+	restorePersist(cb?: (err?: any, n?: number) => void): void {
+		const done = cb || function(): void {};
+		loadTree(this.fs, (err?: any, n?: number) => {
+			if (err)
+				console.warn('[persist] restore failed:', err);
+			else if (n)
+				console.log('[persist] restored ' + n + ' entries');
+			done(err, n);
+		});
+	}
+
+	clearPersisted(cb?: (err?: any) => void): void {
+		this.persistDirty = false;
+		clearTree(cb || function(): void {});
+	}
 
 	attachTerminal(opts: TtyOptions): void {
 		this.tty.setSink(opts);
@@ -2814,6 +2869,14 @@ export class Kernel implements IKernel {
 	}
 
 	private dispatchSyscall(syscall: Syscall): void {
+		// anything that can change the writable layer makes the snapshot
+		// stale; the flush itself is debounced
+		switch (syscall.name) {
+		case 'pwrite': case 'write': case 'mkdir': case 'unlink':
+		case 'rmdir': case 'rename': case 'utimes': case 'futimes':
+			this.markPersistDirty();
+			break;
+		}
 		if (syscall.name in this.syscalls) {
 			if (STRACE) {
 				let argfmt = (arg: any): string => {
@@ -3609,6 +3672,7 @@ export interface BootArgs {
 }
 
 export function Boot(fsType: string, fsArgs: any[], cb: BootCallback, args: BootArgs = {}): void {
+	let writableLayer: any = null;
 	let browserfs: any = {};
 	bfs.install(browserfs);
 	// this is the 'Buffer' in the file-level/module scope above.
@@ -3629,7 +3693,7 @@ export function Boot(fsType: string, fsArgs: any[], cb: BootCallback, args: Boot
 			cb(err, undefined);
 			return;
 		}
-		BootWith(root, cb, args);
+		BootWith(root, cb, args, writableLayer);
 	}
 
 	if (args.readOnly) {
@@ -3646,18 +3710,20 @@ export function Boot(fsType: string, fsArgs: any[], cb: BootCallback, args: Boot
 					return;
 				}
 				let writable = args.useLocalStorage ? new bfs.FileSystem['LocalStorage']() : new bfs.FileSystem['InMemory']();
+				writableLayer = writable;
 				let overlaid = new bfs.FileSystem['OverlayFS'](writable, asyncRoot);
 				overlaid.initialize(finishInit.bind(this, overlaid));
 			});
 		} else {
 			let writable = args.useLocalStorage ? new bfs.FileSystem['LocalStorage']() : new bfs.FileSystem['InMemory']();
+			writableLayer = writable;
 			let overlaid = new bfs.FileSystem['OverlayFS'](writable, asyncRoot);
 			overlaid.initialize(finishInit.bind(this, overlaid));
 		}
 	}
 }
 
-export function BootWith(rootFs: any, cb: BootCallback, args: BootArgs = {}): void {
+export function BootWith(rootFs: any, cb: BootCallback, args: BootArgs = {}, writableFs?: any): void {
 	let nCPUs = 1;
 
 	let browserfs: any = {};
@@ -3671,6 +3737,7 @@ export function BootWith(rootFs: any, cb: BootCallback, args: BootArgs = {}): vo
 	bfs.initialize(rootFs);
 	let fs = bfs.BFSRequire('fs');
 	let k = new Kernel(fs, nCPUs, args);
+	k.startPersistence();
 	// FIXME: this is for debugging purposes
 	(<any>window).kernel = k;
 	setImmediate(cb, null, k);

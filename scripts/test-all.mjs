@@ -19,6 +19,7 @@ const suites = [
   ['cprog',       'C 程序：Emscripten→JS、argv、文件、管道'],
   ['cwasm',       'C→wasm 工具与 JS 版行为一致（diff 对比）'],
   ['upload',      '上传文件：拖拽 / 按钮 → 当前目录'],
+  ['persist',     '持久化：刷新后文件/目录/删除都还在'],
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 

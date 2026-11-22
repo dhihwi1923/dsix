@@ -253,8 +253,33 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
 - ✅ 实用工具：`env which date time sleep seq id whoami uname hostname stty clear help`
 - ✅ **C 程序**：`hello-c`、`cat-c` 由 Emscripten 编成 JS 后作为普通进程运行（见下节）
 - ✅ **上传文件**：把本机文件拖进终端（或点「上传」），落到 shell 的当前目录
+- ✅ **持久存储**：写进文件系统的内容存在 IndexedDB 里，刷新后还在（顶栏「清空存储」可重置）
 - ✅ 大文件管道字节精确（561294 字节经 1 跳、2 跳管道后仍然一致）
 - ✅ 前台任务 `^C` 中断，退出码 127/130/141 正确
+
+## 持久存储
+
+写进文件系统的内容会**自动保存到 IndexedDB**，刷新页面后原样恢复：
+
+```
+# echo hello > /home/browsix/keep.txt
+（等 1.5 秒，后台快照）
+（刷新）
+# cat /home/browsix/keep.txt
+hello
+```
+
+- 保存的是**合并视图里除 `/usr` `/bin` `/boot` `/dev` `/proc` 之外**的部分——
+  这些是只读系统树，7 MB 左右，没必要每次都快照。
+- 每次写操作（`write`/`mkdir`/`unlink`/`rename`/…）标记 dirty，1.5 秒防抖后快照；
+  切到后台或关页面时再补一次（尽力而为）。
+- 顶栏「清空存储」删掉快照并重新加载，相当于恢复出厂。
+- 实现见 `src/kernel/persist.ts`；没用 BrowserFS 自带的 IndexedDB 文件系统，
+  那个在 0.5.15 这个 fork 上 `initialize()` 会炸。
+
+已知小毛病：恢复时 BrowserFS 的同步 XHR 层偶尔抛一次
+`value is out of bounds`（它去只读层探测一个只存在于可写层的路径），
+不影响恢复结果，测试里对这条消息做了豁免。
 
 ## 上传文件
 
