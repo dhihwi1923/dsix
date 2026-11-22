@@ -1,3 +1,17 @@
+### ^C 与登录进程
+
+`^C` 只打断**前台**读者。之前连后台的 `login` 一起 EINTR，browser-node 把它
+变成 stdin 上的一个未捕获 `error` 事件，login 进程直接崩掉；前端看到"会话进程
+退出"就又起了一个 login，压在还活着的 shell 上面——表现出来就是"按 ^C 把 sh
+干掉了"。现在：
+
+- `Tty.interruptReader()` 只对前台 pid/pgrp 生效
+- login 在 stdin 上挂了 `error` 监听（EINTR 不再致命）
+- 前端在 login 退出时先看 `kernel.ttyShellPid` 是否还活着，活着就不重启
+
+测试用 `?user=browsix` 自动登录（写一个一次性的 `/tmp/.autologin`），
+`test/login.mjs` 仍然走真实提示符。
+
 ## 登录
 
 开机后的第一件事是登录，和真终端一样：

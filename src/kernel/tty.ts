@@ -454,6 +454,12 @@ export class Tty {
 		let w = this.pickReader();
 		if (!w)
 			return false;
+		// Only the foreground process is interrupted by ^C.  A background
+		// reader (login waiting while its shell runs) must not get EINTR:
+		// browser-node turns that into an uncaught 'error' event and the
+		// process dies.
+		if (this.fgPid && w.pid !== this.fgPid && w.pgid !== this.pgrp)
+			return false;
 		this.readers.splice(this.readers.indexOf(w), 1);
 		this.line = [];
 		dbg('tty: read interrupted (EINTR)');

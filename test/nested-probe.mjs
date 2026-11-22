@@ -5,7 +5,7 @@ p.on('pageerror', e => console.log('[pageerror]', e.message.slice(0,200)));
 p.on('console', m => { const t=m.text(); if (/\[tty\]|kernel/.test(t)) console.log('[c]', t.slice(0,150)); });
 p.on('pageerror', e => console.log('[pageerror]', e.message.slice(0,200)));
 await p.addInitScript(() => { window.__TTY_DEBUG = true; window.__STRACE = true; });
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => p.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];

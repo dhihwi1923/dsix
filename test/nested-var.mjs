@@ -4,7 +4,7 @@ const p = await b.newPage({ viewport: { width: 960, height: 560 } });
 p.on('console', m => { if (/\[k\]/.test(m.text())) console.log('[c]', m.text().slice(0,160)); });
 p.on('pageerror', e => console.log('[pageerror]', e.message.slice(0,200)));
 await p.addInitScript(() => { window.__EXIT_DEBUG = true; });
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => p.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];

@@ -6,7 +6,7 @@ const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 960, height: 560 } });
 const errors = [];
 p.on('pageerror', e => errors.push(e.message));
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => p.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];

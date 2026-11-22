@@ -657,12 +657,29 @@
 
     // the terminal is fed its input from the kernel, so dash sees a
     // real controlling terminal and comes up in interactive mode
+    let autoUser = null;
+    try { autoUser = new URLSearchParams(location.search).get('user'); } catch (e) {}
+    if (autoUser) {
+      // test/automation hook: log this user in without the prompt
+      kernel.fs.writeFile('/tmp/.autologin', autoUser, function () {
+        startShellProcess();
+      });
+      return;
+    }
     startShellProcess();
   }
 
   function startShellProcess() {
     shellPid = 0;
     kernel.systemTty('/bin/login', function (pid, code) {
+      // login hands the terminal to the shell it spawns; when that shell is
+      // still running, login exiting is not the end of the session.  Once
+      // the shell is gone too, this really is the end -- start a new login.
+      const adopted = kernel && kernel.tasks && kernel.tasks[kernel.ttyShellPid];
+      if (adopted && adopted.state !== 3 /* Zombie */ && kernel.ttyShellPid !== pid) {
+        shellPid = 0;
+        return;
+      }
       shellPid = 0;
       if (code === 42) {
         // ^D at the login prompt: leave the console alone

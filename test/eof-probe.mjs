@@ -2,7 +2,7 @@ import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/i
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 960, height: 560 } });
 p.on('console', m => { const t=m.text(); if (/exited|exit pid|DONE|sys_/.test(t)) {} });
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => p.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];

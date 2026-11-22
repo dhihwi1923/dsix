@@ -4,7 +4,7 @@ const p = await b.newPage();
 const lines = [];
 p.on('console', m => lines.push(m.text()));
 await p.addInitScript(() => { window.__STRACE = true; });
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 await p.waitForTimeout(2000);
 await p.keyboard.type('exit', {delay:5}); await p.keyboard.press('Enter');

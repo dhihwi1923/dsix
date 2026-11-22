@@ -14,6 +14,14 @@ var child_process = require('child_process');
 
 var DEFAULT_USER = 'browsix';
 
+// Test hook: the front-end drops /tmp/.autologin when the page is opened
+// with ?user=NAME.  Consumed once, so a reload goes back to the prompt.
+var AUTO = '/tmp/.autologin';
+
+// ^C can interrupt a pending read; browser-node reports that as an
+// 'error' event on stdin, and an unhandled one crashes the process.
+process.stdin.on('error', function () {});
+
 function djb2(s) {
 	var h = 5381;
 	for (var i = 0; i < s.length; i++)
@@ -114,7 +122,25 @@ function startShell(info, user) {
 	var child = child_process.spawn(info.shell, ['-i'], { stdio: [0, 1, 2], env: env });
 	child.on('error', function (e) {
 		process.stdout.write('login: cannot start ' + info.shell + ': ' + e + '\n');
-		prompt();
+		function autoLogin(cb) {
+	fs.readFile(AUTO, 'utf-8', function (err, text) {
+		if (err || !text) return cb(null);
+		fs.unlink(AUTO, function () {});
+		cb(String(text).trim());
+	});
+}
+
+autoLogin(function (user) {
+	if (user) {
+		readOr('/etc/passwd', function (passwdText) {
+			var table = users(passwdText);
+			if (table[user]) return success(table[user], user);
+			prompt();
+		});
+		return;
+	}
+	prompt();
+});
 	});
 	child.on('exit', function (code, signal) {
 		// A fresh login process gets a fresh stdin; reusing this one after
@@ -130,12 +156,48 @@ function prompt() {
 		readLine('\n' + host + ' login: ', false, function (user) {
 			if (user === null) process.exit(42);   // ^D: no more logins
 			user = user.trim();
-			if (!user) return prompt();
+			if (!user) return function autoLogin(cb) {
+	fs.readFile(AUTO, 'utf-8', function (err, text) {
+		if (err || !text) return cb(null);
+		fs.unlink(AUTO, function () {});
+		cb(String(text).trim());
+	});
+}
+
+autoLogin(function (user) {
+	if (user) {
+		readOr('/etc/passwd', function (passwdText) {
+			var table = users(passwdText);
+			if (table[user]) return success(table[user], user);
+			prompt();
+		});
+		return;
+	}
+	prompt();
+});
 			readOr('/etc/passwd', function (passwdText) {
 				var table = users(passwdText);
 				if (!table[user]) {
 					process.stdout.write('Login incorrect\n');
-					return prompt();
+					return function autoLogin(cb) {
+	fs.readFile(AUTO, 'utf-8', function (err, text) {
+		if (err || !text) return cb(null);
+		fs.unlink(AUTO, function () {});
+		cb(String(text).trim());
+	});
+}
+
+autoLogin(function (user) {
+	if (user) {
+		readOr('/etc/passwd', function (passwdText) {
+			var table = users(passwdText);
+			if (table[user]) return success(table[user], user);
+			prompt();
+		});
+		return;
+	}
+	prompt();
+});
 				}
 				readOr('/etc/shadow', function (shadowText) {
 					var stored = hashOf(shadowText, user) || '';
@@ -144,14 +206,50 @@ function prompt() {
 						if (user === 'root') {
 							// an empty root password must not be a way in
 							process.stdout.write('Login refused: root has no password set\n');
-							return prompt();
+							return function autoLogin(cb) {
+	fs.readFile(AUTO, 'utf-8', function (err, text) {
+		if (err || !text) return cb(null);
+		fs.unlink(AUTO, function () {});
+		cb(String(text).trim());
+	});
+}
+
+autoLogin(function (user) {
+	if (user) {
+		readOr('/etc/passwd', function (passwdText) {
+			var table = users(passwdText);
+			if (table[user]) return success(table[user], user);
+			prompt();
+		});
+		return;
+	}
+	prompt();
+});
 						}
 						return success(info, user);
 					}
 					readLine('Password: ', true, function (typed) {
 						if (!verify(stored, typed)) {
 							process.stdout.write('Login incorrect\n');
-							return prompt();
+							return function autoLogin(cb) {
+	fs.readFile(AUTO, 'utf-8', function (err, text) {
+		if (err || !text) return cb(null);
+		fs.unlink(AUTO, function () {});
+		cb(String(text).trim());
+	});
+}
+
+autoLogin(function (user) {
+	if (user) {
+		readOr('/etc/passwd', function (passwdText) {
+			var table = users(passwdText);
+			if (table[user]) return success(table[user], user);
+			prompt();
+		});
+		return;
+	}
+	prompt();
+});
 						}
 						success(info, user);
 					});
@@ -167,4 +265,22 @@ function success(info, user) {
 	});
 }
 
-prompt();
+function autoLogin(cb) {
+	fs.readFile(AUTO, 'utf-8', function (err, text) {
+		if (err || !text) return cb(null);
+		fs.unlink(AUTO, function () {});
+		cb(String(text).trim());
+	});
+}
+
+autoLogin(function (user) {
+	if (user) {
+		readOr('/etc/passwd', function (passwdText) {
+			var table = users(passwdText);
+			if (table[user]) return success(table[user], user);
+			prompt();
+		});
+		return;
+	}
+	prompt();
+});

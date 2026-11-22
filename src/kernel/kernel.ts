@@ -3085,6 +3085,17 @@ export class Kernel implements IKernel {
 			// background jobs must not
 			if (task.pgid === this.tty.pgrp)
 				this.tty.fgPid = pid;
+
+			// The console starts /bin/login, which then spawns the real
+			// shell; from then on the *shell* is the terminal's shell, not
+			// login.  Without this, ^C at a job is routed against login's
+			// group and can take the shell down.
+			if (parent && parent.pid === this.ttyShellPid) {
+				this.ttyShellPid = pid;
+				this.ttyFgPid = pid;
+				this.tty.fgPid = pid;
+				this.tty.pgrp = task.pgid;
+			}
 		}
 	}
 

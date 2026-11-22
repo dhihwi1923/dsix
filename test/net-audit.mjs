@@ -3,7 +3,7 @@ const b = await chromium.launch();
 const p = await b.newPage();
 const reqs = [];
 p.on('request', r => reqs.push(r.url()));
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 40000 });
 await p.waitForTimeout(3000);
 await p.keyboard.type('ls /usr/bin | wc -l', { delay: 5 });

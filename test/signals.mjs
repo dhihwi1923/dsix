@@ -6,7 +6,7 @@ const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 980, height: 600 } });
 const errors = [];
 p.on('pageerror', e => errors.push(e.message));
-await p.goto('http://127.0.0.1:8099/');
+await p.goto('http://127.0.0.1:8099/?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => p.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];
@@ -43,6 +43,18 @@ check(await wait(/^#\s?$/m, 8000), '^C 之后 shell 仍可用');
 // 3. the shell is not killed by ^C
 await p.keyboard.type('echo alive-after-signals', {delay:3}); await p.keyboard.press('Enter');
 check(await wait(/^alive-after-signals$/m, 10000), '连续信号后 shell 存活');
+
+// 4. ^C during a runaway `yes` kills the job, not the shell
+//    (regression: with login in front, the shell's group is not login's,
+//    and an EINTR to login's background read used to crash login -- the
+//    front-end then started a second session on top of the live shell)
+await p.keyboard.type('yes', { delay: 3 }); await p.keyboard.press('Enter');
+await p.waitForTimeout(900);
+await p.keyboard.press('Control+c');
+await p.waitForTimeout(1200);
+await p.keyboard.type('echo survived-yes-ctrl-c', { delay: 3 }); await p.keyboard.press('Enter');
+check(await wait(/^survived-yes-ctrl-c$/m, 8000), '^C 打断 yes 而 shell 存活');
+check(!/login:/.test(await screen()), '打断 yes 后没有掉回登录提示符');
 
 check(errors.length === 0, '无未捕获页面错误');
 console.log('\n--- 屏幕 ---\n' + (await screen()).split('\n').filter(l=>l.trim()).join('\n'));

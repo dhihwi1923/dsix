@@ -8,7 +8,7 @@ const cases = [
 const browser = await chromium.launch();
 for (const [label, js, c] of cases) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
-  await page.goto('http://127.0.0.1:8099/');
+  await page.goto('http://127.0.0.1:8099/?user=browsix');
   await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 40000 });
   await page.waitForTimeout(2200);
   const screen = () => page.evaluate(() => {
