@@ -47,7 +47,12 @@ const server = http.createServer((req, res) => {
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',
       'Cross-Origin-Resource-Policy': 'same-origin',
-      'Cache-Control': 'no-cache',
+      // dist/ changes on every build and BrowserFS reads these files with
+      // XHR: "no-cache" without validators still lets the browser reuse a
+      // stale copy (a rebuild then looks like it did nothing)
+      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      'Pragma': 'no-cache',
+      'Expires': '0',
     });
     fs.createReadStream(filePath).pipe(res);
   });
