@@ -1,3 +1,39 @@
+## 登录
+
+开机后的第一件事是登录，和真终端一样：
+
+```
+browsix login: root
+Login refused: root has no password set
+browsix login: browsix
+  Browsix — a POSIX system in your browser
+
+  Type "help" for a list of commands.
+
+#
+```
+
+规则：
+
+| 用户 | 状态 | 行为 |
+|---|---|---|
+| `root` | 无口令（默认） | **拒绝登录**——空口令的 root 是漏洞不是便利 |
+| `browsix` | 无口令（默认） | 直接进，不问口令 |
+| 任意用户 | 有口令 | 提示 `Password:`（回显关闭），错三次不会锁定，只是重来 |
+| 不存在 | — | `Login incorrect`，重新提示 |
+
+- 登录成功后打印 `/etc/motd`，再起 shell；`exit` 回到登录提示符（getty 行为：
+  login 进程退出后前端立刻起一个新的）
+- 登录 shell 的身份是**真的**（`BROWSIX_UID` → 内核 `Task.uid`），`id` 显示
+  `uid=1000(browsix)`，作业控制、`su`、`/proc/self/status` 都一致
+- 想给 root 设口令：`su -c 'passwd root'`（`su` 仍允许空口令 root，因为这是
+  唯一的入口；登录则严格）
+
+实现是 `/bin/login`（`src/bin/login.js`）。顺带修了 BrowserFS 的一个老 bug：
+它用同步 XHR 读文件后按 `charCodeAt` 往 Buffer 里写，`charset=x-user-defined`
+在 Worker 里不生效，UTF-8 文件会被截断成 NUL——`/etc/motd` 里的破折号之后
+整行都丢了。现在改成 `responseType='arraybuffer'` 逐字节拷贝。
+
 ## 用户与身份
 
 | 命令 | 行为 |

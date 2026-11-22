@@ -662,11 +662,17 @@
 
   function startShellProcess() {
     shellPid = 0;
-    kernel.systemTty('/bin/sh -i', function (pid, code) {
+    kernel.systemTty('/bin/login', function (pid, code) {
       shellPid = 0;
-      if (code === 0) {
+      if (code === 42) {
+        // ^D at the login prompt: leave the console alone
         setStatus('', '会话已结束');
         term.write('\r\n\x1b[33m[session ended — 点击「重启」开始新会话]\x1b[0m\r\n');
+        return;
+      }
+      if (code === 0) {
+        // login exits after a shell ends: start a fresh one (getty)
+        startShellProcess();
         return;
       }
       // killed (signal, wedged runtime, worker crash): bring the

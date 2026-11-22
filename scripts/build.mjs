@@ -60,6 +60,10 @@ execFileSync(esbuild, [
 const kernelPath = path.join(dist, 'fs/boot/kernel.js');
 log('kernel: ' + (fs.statSync(kernelPath).size / 1024).toFixed(0) + ' KB');
 
+// BrowserFS's sync XHR reader mangles UTF-8 (see scripts/patch-fs.mjs)
+execFileSync(process.execPath, [path.join(root, 'scripts/patch-fs.mjs'), kernelPath],
+  { stdio: 'inherit' });
+
 // sanity: the bundle must install the Boot() entry point on window.  A
 // silent regression here (e.g. a CommonJS file treated as ESM) leaves
 // a page that loads but never boots.
@@ -159,6 +163,12 @@ if (fs.existsSync(srcBin)) {
   }
 }
 log(nExtra + ' local programs');
+
+// /bin/login as well: the console runs it before any shell exists, and
+// that is where a Unix puts it
+const loginSrc = path.join(fsRoot, 'usr/bin/login');
+if (fs.existsSync(loginSrc))
+  cpExec(loginSrc, path.join(fsRoot, 'bin/login'));
 
 // C programs: compiled with Emscripten into wasm2js JS and linked with
 // the Browsix host layer (see scripts/build-c.mjs).  Skipped when no

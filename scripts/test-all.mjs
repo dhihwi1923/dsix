@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 
 const suites = [
+  ['login',       '登录：login 提示、root 无密码被拒、motd'],
   ['interactive', '交互：提示符/回显/退格/^C/cd/pwd'],
   ['editor',      '行编辑：光标/词操作/历史/Tab 补全'],
   ['pipes',       '管道与重定向字节精确性'],
