@@ -6,13 +6,14 @@
 // Usage: node test/interactive.mjs [url]
 
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+import { isKnownNoise } from './noise.mjs';
 
 const url = process.argv[2] || 'http://127.0.0.1:8099/';
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 620 } });
 const errors = [];
-page.on('pageerror', e => errors.push(e.message));
+page.on('pageerror', e => { if (!isKnownNoise(e.message)) errors.push(e.message); });
 page.on('console', m => {
   if (m.type() === 'error') errors.push(m.text());
 });

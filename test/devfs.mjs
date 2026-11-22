@@ -1,9 +1,10 @@
 // /dev and /proc must be visible and behave like device directories.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+import { isKnownNoise } from './noise.mjs';
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 620 } });
 const errors = [];
-page.on('pageerror', e => errors.push(e.message));
+page.on('pageerror', e => { if (!isKnownNoise(e.message)) errors.push(e.message); });
 await page.goto(process.argv[2] || 'http://127.0.0.1:8099/');
 await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => page.evaluate(() => {

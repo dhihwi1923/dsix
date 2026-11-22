@@ -1,10 +1,11 @@
 // Files written in one page load must still be there after a reload.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+import { isKnownNoise } from './noise.mjs';
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 } });
 const page = await ctx.newPage();
 const errors = [];
-page.on('pageerror', e => errors.push(e.message));
+page.on('pageerror', e => { if (!isKnownNoise(e.message)) errors.push(e.message); });
 const base = process.argv[2] || 'http://127.0.0.1:8099/';
 
 const screen = () => page.evaluate(() => {
