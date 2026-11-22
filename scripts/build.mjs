@@ -26,6 +26,16 @@ function cpExec(src, dst) {
   fs.chmodSync(dst, 0o755);
 }
 
+// git identity (used by /proc/version and /etc/browsix-release)
+let gitRev = 'unknown', gitTime = 'unknown';
+try {
+  gitRev = execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD']).toString().trim();
+} catch (e) { /* not a git checkout */ }
+try {
+  gitTime = execFileSync('git', ['-C', root, 'log', '-1', '--format=%cI']).toString().trim();
+} catch (e) { /* ignore */ }
+const RELEASE = '0.9.2-rb-' + gitRev;
+
 // ---------------------------------------------------------------- clean
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(path.join(dist, 'fs'), { recursive: true });
@@ -40,6 +50,8 @@ execFileSync(esbuild, [
   '--target=chrome100,firefox100,safari15',
   '--external:webworker-threads',
   '--define:RELEASE=false',
+  '--define:__BROWSIX_RELEASE__=' + JSON.stringify(RELEASE),
+  '--define:__BROWSIX_RELEASE_TIME__=' + JSON.stringify(gitTime),
   // browserify used to inject these two; esbuild does not
   '--banner:js=var global=globalThis;',
   '--outfile=' + path.join(dist, 'fs/boot/kernel.js'),
@@ -167,21 +179,14 @@ fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
 fs.writeFileSync(path.join(fsRoot, 'etc/hostname'), 'browsix\n');
 // git identity, so `uname -r/-v` name the revision this image was built
 // from
-let gitRev = 'unknown', gitTime = 'unknown';
-try {
-  gitRev = execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD']).toString().trim();
-} catch (e) { /* not a git checkout */ }
-try {
-  gitTime = execFileSync('git', ['-C', root, 'log', '-1', '--format=%cI']).toString().trim();
-} catch (e) { /* ignore */ }
 fs.writeFileSync(path.join(fsRoot, 'etc/browsix-release'),
   'SYSNAME=Browsix\n' +
   'NODENAME=browsix\n' +
-  'RELEASE=0.9.2-rb-' + gitRev + '\n' +
+  'RELEASE=' + RELEASE + '\n' +
   'VERSION=' + gitTime + '\n' +
   'MACHINE=wasm/js\n' +
   'OS=Browsix-Reborn\n');
-log('release: 0.9.2-rb-' + gitRev);
+log('release: ' + RELEASE);
 fs.writeFileSync(path.join(fsRoot, 'etc/passwd'),
   'root:x:0:0:root:/root:/bin/sh\nbrowsix:x:1000:1000:Browsix:/home/browsix:/bin/sh\n');
 

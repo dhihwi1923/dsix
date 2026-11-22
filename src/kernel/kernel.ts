@@ -4,6 +4,10 @@
 
 'use strict';
 
+// injected by scripts/build.mjs
+ declare var __BROWSIX_RELEASE__: string;
+declare var __BROWSIX_RELEASE_TIME__: string;
+
 import * as constants from './constants';
 import { now } from './ipc';
 import { Pipe, PipeFile, isPipe } from './pipe';
@@ -12,6 +16,7 @@ import { DirFile, RegularFile, NullFile, resolve } from './file';
 import { ProcTtyFile, isProcTtyPath, writeProcStat } from './procfs';
 import { writeStat } from './vfs';
 import { ProcPsFile, ProcKillFile, isProcInfoPath } from './procinfo';
+import { procLookup, procRootNames, ProcFile, ProcDirFile, ProcEnv } from './proc';
 import { VirtualDirFile, isSyntheticDir, isDevicePath, deviceNumbers, makeRdev,
 	virtualDirNames } from './vfs';
 import { LineEditor } from './lineedit';
@@ -1404,6 +1409,18 @@ export class Syscalls {
 
 	readdir(task: ITask, path: string, cb: (err: any, files: string[]) => void): void {
 		let fullpath = resolve(task.cwd, path);
+		if (fullpath === '/proc') {
+			cb(undefined, procRootNames(this.kernel.procEnv()));
+			return;
+		}
+		let pn = procLookup(this.kernel.procEnv(), fullpath, task);
+		if (pn) {
+			if (pn.names)
+				cb(undefined, pn.names);
+			else
+				cb(-constants.ENOTDIR);
+			return;
+		}
 		// kernel-owned directories (/dev, /proc, ...) are not on disk
 		if (isSyntheticDir(fullpath)) {
 			cb(undefined, virtualDirNames(fullpath));
@@ -1466,6 +1483,15 @@ export class Syscalls {
 		// them must not fail just because they are not on disk
 		if (isSyntheticDir(fullpath)) {
 			f = new VirtualDirFile(fullpath);
+			let n = task.addFile(f);
+			cb(0, n);
+			return;
+		}
+
+		// /proc/<file> and /proc/<pid>/*: the real procfs surface
+		let pn = procLookup(this.kernel.procEnv(), fullpath, task);
+		if (pn) {
+			f = pn.names ? new ProcDirFile(pn.names) : new ProcFile(pn.content);
 			let n = task.addFile(f);
 			cb(0, n);
 			return;
@@ -1698,6 +1724,23 @@ export class Syscalls {
 
 	stat(task: ITask, path: string, buf: Uint8Array, cb: (err: number) => any): void {
 		let fullpath = resolve(task.cwd, path);
+		let pn = procLookup(this.kernel.procEnv(), fullpath, task);
+		if (pn) {
+			if (pn.names) {
+				writeStat(buf, { mode: 0o040555 });
+			} else if (pn.symlink) {
+				writeStat(buf, { mode: 0o120777, size: (pn.content || '').length });
+			} else {
+				writeStat(buf, { mode: 0o100444, size: (pn.content || '').length });
+			}
+			cb(0);
+			return;
+		}
+		if (fullpath === '/proc') {
+			writeStat(buf, { mode: 0o040555 });
+			cb(0);
+			return;
+		}
 		// synthetic files have no on-disk inode; answer for them
 		// directly so that stat()-then-open() callers work
 		if (isProcTtyPath(fullpath)) {
@@ -1904,6 +1947,10 @@ export class Kernel implements IKernel {
 	// detect the symptom -- user input queued with nobody reading it
 	// -- and reap the process so the session can recover.
 	watchdogTimer: any = null;
+	// /proc needs a clock and the next pid
+	bootTime: number = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+	lastPid: number = 1;
+
 	// persistence of the writable layer (see persist.ts)
 	writableFs: any = null;
 	persistDirty: boolean = false;
@@ -2042,6 +2089,21 @@ export class Kernel implements IKernel {
 	// The front-end calls attachTerminal() with a sink that receives
 	// everything processes write to the tty, then input() with raw
 	// keyboard bytes, and resize() when the viewport changes.
+
+	// ---- /proc ------------------------------------------------
+
+	/** What proc.ts needs to describe the system. */
+	procEnv(): ProcEnv {
+		return {
+			tasks: this.tasks,
+			tty: this.tty,
+			bootTime: this.bootTime,
+			release: __BROWSIX_RELEASE__,
+			releaseTime: __BROWSIX_RELEASE_TIME__,
+			nextPid: this.lastPid,
+			stateName: (state: number) => taskStateName(state),
+		};
+	}
 
 	// ---- writable-layer persistence ---------------------------
 
@@ -3015,7 +3077,9 @@ export class Kernel implements IKernel {
 	}
 
 	private nextTaskId(): number {
-		return ++this.taskIdSeq;
+		let id = ++this.taskIdSeq;
+		this.lastPid = id;
+		return id;
 	}
 }
 

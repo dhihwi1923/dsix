@@ -1,3 +1,21 @@
+## /proc
+
+内核合成一个像样的 procfs（不是空目录）：
+
+```
+/proc/version   Browsix version 0.9.2-rb-<提交> (build@<时间>) wasm/js Browsix-Reborn
+/proc/cpuinfo   processor / model name "Browsix Virtual CPU (wasm32)" / flags wasm js posix
+/proc/meminfo   MemTotal / MemFree / MemAvailable（Chrome 下取 performance.memory）
+/proc/uptime    开机秒数
+/proc/loadavg   0.00 0.00 0.00 <运行中>/<总数> <最后一个 pid>
+/proc/stat      cpu 行、processes、procs_running
+/proc/self/     → /proc/<调用者 pid>
+/proc/<pid>/    cmdline（NUL 分隔）、comm、status、stat、cwd、exe（后两个是符号链接）
+```
+
+内容在 **open 时生成一次**（快照语义，和真 procfs 一致），通过内核的 `fillBytes()`
+快路径送出。`/proc/ps`、`/proc/kill`、`/proc/tty/*` 这些特供接口保留。
+
 ## 文件树
 
 终端右侧常驻一个目录树（顶栏「文件树」按钮可隐藏，状态记在 localStorage）：
