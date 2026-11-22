@@ -136,6 +136,39 @@ await page.waitForTimeout(400);
 const after = await page.evaluate(() => Math.round(document.getElementById('tree-preview').getBoundingClientRect().height));
 check(after > before + 50, `拖动可调整预览高度（${before} → ${after}）`);
 
+// the panel width is draggable, and the terminal follows
+const geomBefore = await page.evaluate(() => ({
+  w: Math.round(document.getElementById('tree').getBoundingClientRect().width),
+  cols: window.kernel.tty.cols,
+}));
+const grab = await page.evaluate(() => {
+  const r = document.getElementById('tree-resizer').getBoundingClientRect();
+  return { x: r.x + 3, y: r.y + 120 };
+});
+await page.mouse.move(grab.x, grab.y);
+await page.mouse.down();
+await page.mouse.move(grab.x - 120, grab.y, { steps: 6 });
+await page.mouse.up();
+await page.waitForTimeout(600);
+const geomAfter = await page.evaluate(() => ({
+  w: Math.round(document.getElementById('tree').getBoundingClientRect().width),
+  cols: window.kernel.tty.cols,
+}));
+check(geomAfter.w > geomBefore.w + 80, `树宽度可拖动（${geomBefore.w} → ${geomAfter.w}）`);
+check(geomAfter.cols < geomBefore.cols, `终端列数随之变化（${geomBefore.cols} → ${geomAfter.cols}）`);
+
+// preview auto-wrap toggle
+await page.evaluate(() => { const r = document.querySelector('#tree-list .row[data-path="/etc"]'); if (r) r.click(); });
+await page.waitForTimeout(500);
+await page.evaluate(() => { const r = document.querySelector('#tree-list .row[data-path="/etc/passwd"]'); if (r) r.click(); });
+await page.waitForTimeout(600);
+await page.click('#btn-preview-wrap');
+await page.waitForTimeout(300);
+check(await page.evaluate(() => getComputedStyle(document.getElementById('preview-body')).whiteSpace === 'pre-wrap'), '预览可切换自动换行');
+await page.click('#btn-preview-wrap');
+await page.waitForTimeout(300);
+check(await page.evaluate(() => getComputedStyle(document.getElementById('preview-body')).whiteSpace === 'pre'), '再点一次恢复不换行');
+
 // toggle
 await page.click('#btn-tree');
 await page.waitForTimeout(400);

@@ -352,6 +352,22 @@
     previewEl.classList.add('show');
   }
 
+  // ---- auto-wrap toggle -------------------------------------
+  const WRAP_KEY = 'browsix.previewWrap';
+  const wrapBtn = document.getElementById('btn-preview-wrap');
+
+  function setWrap(on) {
+    previewBody.classList.toggle('wrap', on);
+    if (wrapBtn) wrapBtn.classList.toggle('on', on);
+    try { localStorage.setItem(WRAP_KEY, on ? '1' : '0'); } catch (e) {}
+  }
+  if (wrapBtn) {
+    wrapBtn.addEventListener('click', function () {
+      setWrap(!previewBody.classList.contains('wrap'));
+    });
+  }
+  try { setWrap(localStorage.getItem(WRAP_KEY) === '1'); } catch (e) {}
+
   const previewClose = document.getElementById('btn-preview-close');
   if (previewClose) previewClose.addEventListener('click', function () {
     previewEl.classList.remove('show');
@@ -521,16 +537,71 @@
     if (dt && dt.files && dt.files.length) uploadFiles(dt.files, dir);
   });
 
+  // ---- resizable tree width ---------------------------------
+  const TREE_W_KEY = 'browsix.treeW';
+  const treeResizer = document.getElementById('tree-resizer');
+
+  function clampTreeWidth(w) {
+    const bodyW = document.getElementById('body').getBoundingClientRect().width;
+    return Math.round(Math.min(Math.max(w, 160), Math.max(220, bodyW * 0.6)));
+  }
+
+  function applyTreeWidth(w, syncTerm) {
+    const width = clampTreeWidth(w);
+    treeEl.style.setProperty('--tree-w', width + 'px');
+    if (syncTerm) syncTerminalSize();
+    return width;
+  }
+
+  // the terminal must be re-measured whenever the panel changes size,
+  // otherwise dash keeps wrapping at the old column count
+  let resizeRaf = 0;
+  function syncTerminalSize() {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(function () {
+      resizeRaf = 0;
+      fit.fit();
+      if (kernel) kernel.resizeTerminal(term.cols, term.rows);
+    });
+  }
+
+  try {
+    const savedW = Number(localStorage.getItem(TREE_W_KEY));
+    if (savedW > 0) treeEl.style.setProperty('--tree-w', clampTreeWidth(savedW) + 'px');
+  } catch (e) {}
+
+  if (treeResizer) {
+    treeResizer.addEventListener('pointerdown', function (ev) {
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startW = treeEl.getBoundingClientRect().width;
+      treeEl.classList.add('resizing');
+      treeResizer.classList.add('dragging');
+      treeResizer.setPointerCapture(ev.pointerId);
+      const move = function (e2) {
+        applyTreeWidth(startW + (startX - e2.clientX), true);
+      };
+      const up = function () {
+        treeEl.classList.remove('resizing');
+        treeResizer.classList.remove('dragging');
+        treeResizer.removeEventListener('pointermove', move);
+        treeResizer.removeEventListener('pointerup', up);
+        const w = Math.round(treeEl.getBoundingClientRect().width);
+        try { localStorage.setItem(TREE_W_KEY, String(w)); } catch (e) {}
+        syncTerminalSize();
+      };
+      treeResizer.addEventListener('pointermove', move);
+      treeResizer.addEventListener('pointerup', up);
+    });
+  }
+
   function setTreeVisible(on) {
     treeVisible = on;
     treeEl.classList.toggle('open', on);
     treeBtn.style.background = on ? '#353d42' : '';
     try { localStorage.setItem('browsix.treeOpen', on ? '1' : '0'); } catch (e) {}
     // the terminal got narrower/wider
-    setTimeout(function () {
-      fit.fit();
-      if (kernel) kernel.resizeTerminal(term.cols, term.rows);
-    }, 140);
+    setTimeout(syncTerminalSize, 140);
     if (on) renderTree();
   }
 

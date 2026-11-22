@@ -31,12 +31,18 @@
   #main { position: relative; flex: 1 1 auto; min-width: 0; }
   #term { position: absolute; top: 0; left: 0; right: 0; bottom: 0; padding: 6px; box-sizing: border-box; }
   #tree {
-    cursor: default;
+    cursor: default; position: relative;
     width: 0; flex: 0 0 auto; overflow: hidden; background: #1b2022;
     border-left: 1px solid #2b3236; font-size: 12px; color: #a9b4ba;
     display: flex; flex-direction: column; transition: width .12s ease;
   }
-  #tree.open { width: 270px; }
+  #tree.open { width: var(--tree-w, 270px); }
+  #tree.resizing { transition: none; }
+  #tree-resizer {
+    position: absolute; left: -3px; top: 0; bottom: 0; width: 6px;
+    cursor: col-resize; z-index: 6; background: transparent;
+  }
+  #tree-resizer:hover, #tree-resizer.dragging { background: #2f4a3c; }
   #tree-head {
     display: flex; align-items: center; justify-content: space-between;
     padding: 5px 8px; border-bottom: 1px solid #2b3236; color: #7d888e;
@@ -79,6 +85,8 @@
     margin: 0; padding: 6px 8px; overflow: auto; font-size: 11px; line-height: 1.45;
     color: #c8d0d6; white-space: pre; tab-size: 4; cursor: default;
   }
+  #preview-body.wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+  #preview-head button.on { color: #7ec699; }
   #tree-toast {
     position: absolute; right: 14px; bottom: 12px; z-index: 5;
     background: #22352b; color: #a3e2b6; border: 1px solid #2f4a3c;
@@ -103,11 +111,12 @@
 <div id="body">
   <div id="main"><div id="term"></div><div id="tree-toast"></div></div>
   <div id="tree">
+    <div id="tree-resizer" title="拖动调整宽度"></div>
     <div id="tree-head"><span>文件</span><button id="btn-tree-refresh" title="刷新">⟳</button></div>
     <div id="tree-list"></div>
     <div id="tree-preview">
       <div id="preview-resizer" title="拖动调整高度"></div>
-      <div id="preview-head"><span id="preview-name">预览</span><span id="preview-meta"></span><button id="btn-preview-close" title="关闭预览">×</button></div>
+      <div id="preview-head"><span id="preview-name">预览</span><span id="preview-meta"></span><button id="btn-preview-wrap" title="自动换行">↩</button><button id="btn-preview-close" title="关闭预览">×</button></div>
       <pre id="preview-body"></pre>
     </div>
   </div>
