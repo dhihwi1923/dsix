@@ -28,6 +28,7 @@
   }
   #bar button:hover { background: #353d42; }
   #term { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; padding: 6px; box-sizing: border-box; }
+  #term.dragover { outline: 2px dashed #5fbf7f; outline-offset: -6px; }
   .xterm .xterm-viewport { background: transparent !important; }
 </style>
 </head>
@@ -35,6 +36,8 @@
 <div id="bar">
   <span class="dot" id="status"></span>
   <span class="title" id="title">正在启动…</span>
+  <button id="btn-upload" title="把本机文件放入当前目录">上传</button>
+  <input id="file-input" type="file" multiple style="display:none">
   <button id="btn-restart" title="重启终端会话">重启</button>
 </div>
 <div id="term"></div>

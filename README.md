@@ -252,8 +252,26 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
   `basename dirname realpath`、`md5sum sha1sum`
 - ✅ 实用工具：`env which date time sleep seq id whoami uname hostname stty clear help`
 - ✅ **C 程序**：`hello-c`、`cat-c` 由 Emscripten 编成 JS 后作为普通进程运行（见下节）
+- ✅ **上传文件**：把本机文件拖进终端（或点「上传」），落到 shell 的当前目录
 - ✅ 大文件管道字节精确（561294 字节经 1 跳、2 跳管道后仍然一致）
 - ✅ 前台任务 `^C` 中断，退出码 127/130/141 正确
+
+## 上传文件
+
+把文件**拖进终端窗口**，或者点顶栏的「上传」按钮。文件会写进 shell 的**当前目录**
+（`pwd` 指向哪里就放到哪里），并打印完整路径：
+
+```
+# cd /home/browsix
+已上传 /home/browsix/up.txt  (13 字节)
+上传结束，可以 cat / 运行它了
+# ls -l up.txt
+-rw-r--r--  1 browsix browsix      13 2026-11-22 10:13 up.txt
+```
+
+- 可以一次拖多个文件；单个文件上限 16 MB（可写层是内存，太大没意义）。
+- 二进制文件按字节写入，不会被当成文本损坏。
+- 上传内容**不会持久化**（刷新即失），和 `echo > file` 写到可写层是同一件事。
 
 ## 写 C 程序（实验性）
 

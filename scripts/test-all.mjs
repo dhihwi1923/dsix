@@ -18,6 +18,7 @@ const suites = [
   ['devfs',       '/dev 与 /proc：目录可见、字符设备、major/minor'],
   ['cprog',       'C 程序：Emscripten→JS、argv、文件、管道'],
   ['cwasm',       'C→wasm 工具与 JS 版行为一致（diff 对比）'],
+  ['upload',      '上传文件：拖拽 / 按钮 → 当前目录'],
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 

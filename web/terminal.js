@@ -53,6 +53,8 @@
   let inputReady = false;
   let pendingInput = '';
 
+  wireUploads();
+
   function boot() {
     setStatus('', '正在装载文件系统…');
     window.Boot('XmlHttpRequest', ['index.json', 'fs', true], function (err, k) {
@@ -67,6 +69,94 @@
       setStatus('on', '就绪 — 浏览器内的 POSIX 环境');
       startShell();
     }, { readOnly: false });
+  }
+
+  // ---------------------------------------------------------- uploads
+  // The root filesystem is served read-only over XHR with an in-memory
+  // overlay, so writing a file from the page is just kernel.fs.writeFile.
+  // Files land in the shell's current directory (which is what a user
+  // expects from "upload"), or /home/browsix before the shell exists.
+  function uploadDir() {
+    try {
+      const t = kernel && kernel.tasks[kernel.ttyShellPid];
+      if (t && t.cwd) return t.cwd;
+    } catch (e) { /* fall through */ }
+    return '/home/browsix';
+  }
+
+  function announce(text, color) {
+    term.write('\r\n\x1b[' + (color || '33') + 'm' + text + '\x1b[0m\r\n');
+  }
+
+  const MAX_UPLOAD = 16 * 1024 * 1024;   // the overlay is memory, keep it sane
+
+  function uploadFiles(list) {
+    const files = Array.prototype.slice.call(list || []);
+    if (!files.length) return;
+    if (!kernel) { announce('文件系统还没就绪，稍后重试', '31'); return; }
+    const dir = uploadDir();
+    let pending = files.length;
+    files.forEach(function (file) {
+      if (file.size > MAX_UPLOAD) {
+        announce('跳过 ' + file.name + '（超过 16 MB）', '31');
+        if (--pending === 0) announce('上传结束', '32');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        const bytes = new Uint8Array(reader.result);
+        const target = (dir === '/' ? '' : dir) + '/' + file.name;
+        // BrowserFS accepts a Uint8Array; a string would corrupt binaries
+        try {
+          kernel.fs.writeFile(target, window.Buffer ? new window.Buffer(bytes) : bytes, function (err) {
+            if (err) announce('上传失败 ' + file.name + ': ' + err, '31');
+            else announce('已上传 ' + target + '  (' + file.size + ' 字节)', '32');
+            if (--pending === 0) announce('上传结束，可以 cat / 运行它了', '32');
+          });
+        } catch (e) {
+          announce('上传失败 ' + file.name + ': ' + e, '31');
+          if (--pending === 0) announce('上传结束', '32');
+        }
+      };
+      reader.onerror = function () {
+        announce('读取失败 ' + file.name, '31');
+        if (--pending === 0) announce('上传结束', '32');
+      };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function wireUploads() {
+    const input = document.getElementById('file-input');
+    document.getElementById('btn-upload').addEventListener('click', function () {
+      input.click();
+    });
+    input.addEventListener('change', function () {
+      uploadFiles(input.value ? input.files : null);
+      input.value = '';
+    });
+
+    // drag & drop onto the terminal
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      termEl.addEventListener(ev, function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        termEl.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'dragend'].forEach(function (ev) {
+      termEl.addEventListener(ev, function (e) {
+        e.preventDefault();
+        termEl.classList.remove('dragover');
+      });
+    });
+    termEl.addEventListener('drop', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      termEl.classList.remove('dragover');
+      const dt = e.dataTransfer;
+      if (dt && dt.files && dt.files.length) uploadFiles(dt.files);
+    });
   }
 
   function startShell() {
