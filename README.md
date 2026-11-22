@@ -345,8 +345,14 @@ hello
 
 - 保存的是**合并视图里除 `/usr` `/bin` `/boot` `/dev` `/proc` 之外**的部分——
   这些是只读系统树，7 MB 左右，没必要每次都快照。
-- 每次写操作（`write`/`mkdir`/`unlink`/`rename`/…）标记 dirty，1.5 秒防抖后快照；
-  切到后台或关页面时再补一次（尽力而为）。
+- 两条通道：
+  - **localStorage 同步镜像**：写操作完成后 ~25 ms 落盘（节流 100 ms）。
+    刷新是异步的，IndexedDB 在 `pagehide` 里根本来不及写完，所以"写完立刻刷新"
+    靠的是这一条。
+  - **IndexedDB**：400 ms 防抖的完整快照。
+  - 启动时比较两边的时间戳，**取较新的那个**恢复，不会用旧快照覆盖新内容。
+- 写操作包括阻塞式 syscall：wasm 程序不经过异步 syscall 派发，之前不会标记
+  dirty，导致"只跑过 C 程序"的会话什么都存不下来——现在同步表里也会标记。
 - 顶栏「清空存储」删掉快照并重新加载，相当于恢复出厂。
 - 实现见 `src/kernel/persist.ts`；没用 BrowserFS 自带的 IndexedDB 文件系统，
   那个在 0.5.15 这个 fork 上 `initialize()` 会炸。

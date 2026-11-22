@@ -56,6 +56,16 @@ check(!/keep\.txt/.test(await screen()), '删除也会被持久化');
 // overlay probes a path that only exists in the writable layer.  It is
 // internal to BrowserFS and does not affect the restored file, so ignore
 // exactly that message.
+// durability: a reload that happens immediately after the write must not
+// lose it (the 400 ms IndexedDB debounce has not run yet -- the
+// synchronous localStorage mirror is what covers that window)
+await page.keyboard.type('echo instant > /home/browsix/fast.txt', { delay: 2 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(160);
+await boot();
+check(await run('cat /home/browsix/fast.txt'), '写完立刻刷新也不丢');
+check(/instant/.test(await screen()), '内容正确（立即刷新）');
+
 const realErrors = errors.filter(e => !/value is out of bounds/.test(e));
 check(realErrors.length === 0, '无未捕获页面错误' + (realErrors.length ? ': ' + realErrors[0] : ''));
 

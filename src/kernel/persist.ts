@@ -96,13 +96,84 @@ function walkSync(fs: any, path: string, out: PersistEntry[]): void {
 	}
 }
 
+export function collect(fs: any): PersistEntry[] {
+	const entries: PersistEntry[] = [];
+	if (fs)
+		walkSync(fs, '/', entries);
+	return entries;
+}
+
+// ---- synchronous mirror -------------------------------------------
+// IndexedDB writes are async, so a reload that happens right after a
+// write can beat them.  localStorage is synchronous and survives an
+// immediate reload; it is small (~5 MB) so only used for small trees.
+const LOCAL_KEY = 'browsix-fs-lite';
+const LOCAL_LIMIT = 2 * 1024 * 1024;
+const LOCAL_TS_KEY = 'browsix-fs-idb-at';
+let localSavedAt = 0;
+
+function toBase64(u8: Uint8Array): string {
+	let s = '';
+	for (let i = 0; i < u8.length; i++)
+		s += String.fromCharCode(u8[i]);
+	return btoa(s);
+}
+
+function fromBase64(s: string): Uint8Array {
+	const bin = atob(s);
+	const out = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++)
+		out[i] = bin.charCodeAt(i);
+	return out;
+}
+
+export function saveLocal(entries: PersistEntry[]): boolean {
+	try {
+		let total = 0;
+		const savedAt = Date.now();
+		const plain = entries.map((e) => {
+			if (e.dir) {
+				total += e.path.length + 16;
+				return { p: e.path, d: 1 };
+			}
+			total += e.path.length + (e.data ? e.data.length * 4 / 3 : 0) + 32;
+			return { p: e.path, b: toBase64(e.data || new Uint8Array(0)) };
+		});
+		if (total > LOCAL_LIMIT)
+			return false;
+		localStorage.setItem(LOCAL_KEY, JSON.stringify({ t: savedAt, e: plain }));
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+function loadLocal(): PersistEntry[] | null {
+	try {
+		const raw = localStorage.getItem(LOCAL_KEY);
+		if (!raw)
+			return null;
+		const doc = JSON.parse(raw);
+		const plain = Array.isArray(doc) ? doc : doc && doc.e;
+		if (!Array.isArray(plain))
+			return null;
+		if (doc && typeof doc.t === 'number')
+			localSavedAt = doc.t;
+		return plain.map((e: any) => e.d
+			? { path: e.p, dir: true }
+			: { path: e.p, dir: false, data: fromBase64(e.b || '') });
+	} catch (e) {
+		return null;
+	}
+}
+
 export function saveTree(fs: any, cb: (err?: any) => void): void {
 	if (!fs) {
 		cb('no writable layer');
 		return;
 	}
-	const entries: PersistEntry[] = [];
-	walkSync(fs, '/', entries);
+	const entries = collect(fs);
+	saveLocal(entries);
 	openDb((e, db) => {
 		if (e || !db) {
 			cb(e);
@@ -121,6 +192,7 @@ export function saveTree(fs: any, cb: (err?: any) => void): void {
 			store.put(ent);
 		tx.oncomplete = () => {
 			db.close();
+			try { localStorage.setItem(LOCAL_TS_KEY, String(Date.now())); } catch (e) {}
 			cb();
 		};
 		tx.onerror = () => {
@@ -154,8 +226,14 @@ export function loadTree(fs: any, cb: (err?: any, applied?: number) => void): vo
 		}
 		const req = tx.objectStore(STORE).getAll();
 		req.onsuccess = () => {
-			const entries: PersistEntry[] = (req.result || []).sort(
+			let entries: PersistEntry[] = (req.result || []).sort(
 				(a, b) => depth(a.path) - depth(b.path));
+			// the synchronous mirror may be newer (a reload can beat the
+			// async write), so pick whichever snapshot was written last
+			const local = loadLocal();
+			const idbAt = Number(localStorage.getItem(LOCAL_TS_KEY) || 0);
+			if (local && (localSavedAt > idbAt || !entries.length))
+				entries = local.sort((a, b) => depth(a.path) - depth(b.path));
 			db.close();
 			let applied = 0;
 			for (const ent of entries) {
@@ -196,6 +274,7 @@ export function clearTree(cb: (err?: any) => void): void {
 		tx.objectStore(STORE).clear();
 		tx.oncomplete = () => {
 			db.close();
+			try { localStorage.setItem(LOCAL_TS_KEY, String(Date.now())); } catch (e) {}
 			cb();
 		};
 		tx.onerror = () => {

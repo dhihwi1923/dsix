@@ -26,7 +26,7 @@ import { Tty, TtyFile, TtyOptions, TCGETS, TCSETS, TCSETSW, TCSETSF,
 import { ExitCallback, OutputCallback, SyscallContext, SyscallResult,
 	Syscall, ConnectCallback, IKernel, ITask, IFile, Environment } from './types';
 
-import { saveTree, loadTree, clearTree } from './persist';
+import { saveTree, loadTree, clearTree, collect, saveLocal } from './persist';
 import { HTTPParser } from './http_parser.cjs';
 import * as bfs from 'browserfs-browsix-tmp';
 import * as marshal from 'node-binary-marshal';
@@ -566,11 +566,22 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 		},
 	};
 
+	// syscall numbers that can change the writable layer.  The async path
+	// marks these in dispatchSyscall(); blocking (wasm) programs never go
+	// through it, so without this a session whose only writes come from a
+	// C program would never be snapshotted.
+	const MUTATING = { 4: 1, 5: 1, 10: 1, 38: 1, 39: 1, 40: 1, 221: 1 };
+
 	return (n: number, args: number[]) => {
 		if (!(n in table)) {
 			console.log('sync syscall: unknown ' + n);
 			sysret(-constants.ENOTSUP);
 			return;
+		}
+		if (MUTATING[n]) {
+			const k: any = (<any>task).kernel;
+			if (k && typeof k.markPersistDirty === 'function')
+				k.markPersistDirty();
 		}
 		if (STRACE)
 			console.log('[' + task.pid + '] \tsys_' + n + '\t' + args[0]);
@@ -1956,6 +1967,7 @@ export class Kernel implements IKernel {
 	persistDirty: boolean = false;
 	persistTimer: any = null;
 	persistSaving: boolean = false;
+	lastMirrorAt: number = 0;
 	wedgedSince: number = 0;
 	onWedged: (pid: number) => void = null;
 
@@ -2110,11 +2122,45 @@ export class Kernel implements IKernel {
 	/** Start the periodic snapshot timer (called once the fs is mounted). */
 	startPersistence(): void {
 		if (this.persistTimer === null && typeof setInterval !== 'undefined')
-			this.persistTimer = setInterval(() => this.flushPersist(), 1500);
+			this.persistTimer = setInterval(() => this.flushPersist(), 400);
 	}
 
 	markPersistDirty(): void {
 		this.persistDirty = true;
+	}
+
+	/**
+	 * Refresh the synchronous mirror.  pagehide is unreliable and an async
+	 * IndexedDB write never finishes during unload, so this is what keeps
+	 * a reload-from-now from losing the last write.  Throttled: the walk
+	 * is cheap but not free.
+	 */
+	private scheduleMirror(): void {
+		const t = now();
+		if (t - this.lastMirrorAt < 100)
+			return;
+		this.lastMirrorAt = t;
+		const run = (): void => this.flushPersistSync();
+		if (typeof setTimeout !== 'undefined')
+			setTimeout(run, 25);   // let the fs write land first
+		else
+			run();
+	}
+
+	/**
+	 * Synchronous snapshot for pagehide/beforeunload: only the localStorage
+	 * mirror is written, because an async IndexedDB transaction would not
+	 * finish before the page goes away.
+	 */
+	flushPersistSync(): void {
+		if (!this.fs)
+			return;
+		try {
+			saveLocal(collect(this.fs));
+			this.persistDirty = false;
+		} catch (e) {
+			console.warn('[persist] sync flush failed:', e);
+		}
 	}
 
 	/** Snapshot the writable layer into IndexedDB (debounced). */
@@ -2931,12 +2977,23 @@ export class Kernel implements IKernel {
 	}
 
 	private dispatchSyscall(syscall: Syscall): void {
+		const self: Kernel = this;
 		// anything that can change the writable layer makes the snapshot
 		// stale; the flush itself is debounced
 		switch (syscall.name) {
 		case 'pwrite': case 'write': case 'mkdir': case 'unlink':
 		case 'rmdir': case 'rename': case 'utimes': case 'futimes':
 			this.markPersistDirty();
+			// the filesystem operation is asynchronous, so snapshot after
+			// the syscall replies rather than before it runs
+			try {
+				const ctx: any = syscall.ctx;
+				const orig = ctx.complete.bind(ctx);
+				ctx.complete = function(): void {
+					orig.apply(null, arguments);
+					self.scheduleMirror();
+				};
+			} catch (e) { /* not fatal */ }
 			break;
 		}
 		if (syscall.name in this.syscalls) {
