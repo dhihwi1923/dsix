@@ -71,6 +71,17 @@ check(await run('uname -sr', /#?\s*Browsix 0\.9\.2-rb-[0-9a-f]+\s*$/m), 'uname �
 check(await run('ls /usr/local', /bin[\s\S]*lib[\s\S]*share/), '/usr/local 存在且有 bin/lib/share');
 check(await run('echo $PATH', /\/usr\/local\/bin/), 'PATH 包含 /usr/local/bin');
 check(await run('cp /usr/bin/hello-w /usr/local/bin/localtool && localtool', /hello, world/m), '/usr/local/bin 里的文件可直接执行');
+await run('echo before-reset-mark');
+await run('stty -echo');
+check(await page.evaluate(() => window.kernel.tty.echo === false), 'stty -echo 关掉回显');
+// typed blind: reset must work with echo off
+await page.keyboard.type('reset', { delay: 15 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(1300);
+check(await page.evaluate(() => window.kernel.tty.echo === true &&
+  window.kernel.tty.icanon === true && window.kernel.tty.isig === true), 'reset 恢复 stty 属性');
+check(!(await screen()).includes('before-reset-mark'), 'reset 清空了屏幕');
+check(await run('echo after-reset-mark', /after-reset-mark/), 'reset 之后 shell 正常');
 check(await run('tty', /^\/dev\/tty$/m), 'tty 打印设备名');
 check(await run('uptime', /^\s*\d\d:\d\d:\d\d up /m), 'uptime 格式正确');
 check(await run('id', /uid=1000\(browsix\)/), 'id 是普通用户');

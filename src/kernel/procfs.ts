@@ -22,7 +22,7 @@ import { Tty } from './tty';
 
 declare var Buffer: any;
 
-export const PROC_TTY_FIELDS = ['echo', 'icanon', 'isig', 'size', 'pgrp', 'eof'];
+export const PROC_TTY_FIELDS = ['echo', 'icanon', 'isig', 'size', 'pgrp', 'eof', 'reset'];
 
 export class ProcTtyFile implements IFile {
 	tty: Tty;
@@ -109,6 +109,7 @@ export class ProcTtyFile implements IFile {
 			case 'size':   return t.rows + ' ' + t.cols;
 			case 'pgrp':   return '' + t.pgrp;
 			case 'eof':    return this.tty.hasPendingEof() ? '1' : '0';
+			case 'reset':  return '';   // write-only trigger
 		}
 		return '';
 	}
@@ -120,6 +121,7 @@ export class ProcTtyFile implements IFile {
 			case 'echo':   t.echo = on; return true;
 			case 'icanon': t.icanon = on; return true;
 			case 'isig':   t.isig = on; return true;
+			case 'reset':  t.resetTerminal(); return true;
 			// size/pgrp/eof are read-only
 		}
 		return false;

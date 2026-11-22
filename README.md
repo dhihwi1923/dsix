@@ -12,6 +12,24 @@
 测试用 `?user=browsix` 自动登录（写一个一次性的 `/tmp/.autologin`），
 `test/login.mjs` 仍然走真实提示符。
 
+## `reset`
+
+`clear` 只写转义序列；终端被程序弄坏（`stty -echo`、残留半行、颜色错乱）时需要
+更强的东西：
+
+```
+# stty -echo
+# reset          ← 盲打也能执行
+#                ← 屏幕清空、回显回来
+```
+
+`reset` 做三件事：
+
+1. 写内核控制文件 `/proc/tty/reset` → `echo`/`icanon`/`isig` 全部恢复、丢弃未提交
+   的输入行和编辑器的半行（这条不依赖终端当前是否可用）
+2. 发 `ESC c`（RIS，整屏+滚动缓冲+属性复位）
+3. 补一发 `ESC[3J ESC[2J ESC[H`，给不支持 RIS 的终端
+
 ## 登录
 
 开机后的第一件事是登录，和真终端一样：
@@ -390,7 +408,7 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
   `uniq -cdu`、`tr -ds`、`diff`、`head/tail/wc`
 - ✅ 文件工具：`ls -la`（长格式）、`cp mv rm mkdir rmdir touch stat`、`du`、`df`、
   `basename dirname realpath`、`md5sum sha1sum`
-- ✅ 实用工具：`env which date time sleep seq id whoami uname hostname tty uptime stty clear help`
+- ✅ 实用工具：`env which date time sleep seq id whoami uname hostname tty uptime stty clear reset help`
 - ✅ 身份：`su`（切 root，口令来自 `/etc/shadow`）、`passwd`（改口令，非 root 需验旧口令）
 - ✅ `uname -a` → `Browsix browsix 0.9.2-rb-<提交> <提交时间> wasm/js Browsix-Reborn`
   （`-s -n -r -v -m -o` 单独可用；值由构建时生成的 `/etc/browsix-release` 提供）

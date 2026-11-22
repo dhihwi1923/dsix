@@ -268,6 +268,22 @@ export class Tty {
 		this.line = [];
 	}
 
+	/**
+	 * `reset(1)`: sane line discipline and no half-typed line.  A program
+	 * can leave the terminal in raw/no-echo mode (or with a dangling
+	 * line), and the only way back is a reset that does not depend on the
+	 * terminal being usable.
+	 */
+	resetTerminal(): void {
+		this.echo = true;
+		this.icanon = true;
+		this.isig = true;
+		this.eofSeen = false;
+		this.clearInput();
+		if (this.editor)
+			this.editor.reset();
+	}
+
 	/** The editor accepted a line: hand it to the reader. */
 	submitEditedLine(line: string): void {
 		let raw = asciiBytes(line);
