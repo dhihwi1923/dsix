@@ -10,7 +10,10 @@ import { Pipe, PipeFile, isPipe } from './pipe';
 import { SocketFile, isSocket } from './socket';
 import { DirFile, RegularFile, NullFile, resolve } from './file';
 import { ProcTtyFile, isProcTtyPath, writeProcStat } from './procfs';
+import { writeStat } from './vfs';
 import { ProcPsFile, ProcKillFile, isProcInfoPath } from './procinfo';
+import { VirtualDirFile, isSyntheticDir, isDevicePath, deviceNumbers, makeRdev,
+	virtualDirNames } from './vfs';
 import { LineEditor } from './lineedit';
 import { Tty, TtyFile, TtyOptions, TCGETS, TCSETS, TCSETSW, TCSETSF,
 	TIOCGPGRP, TIOCSPGRP, TIOCGWINSZ, TIOCSWINSZ, FIONREAD,
@@ -1376,6 +1379,11 @@ export class Syscalls {
 
 	readdir(task: ITask, path: string, cb: (err: any, files: string[]) => void): void {
 		let fullpath = resolve(task.cwd, path);
+		// kernel-owned directories (/dev, /proc, ...) are not on disk
+		if (isSyntheticDir(fullpath)) {
+			cb(undefined, virtualDirNames(fullpath));
+			return;
+		}
 		this.kernel.fs.readdir(fullpath, cb);
 	}
 
@@ -1401,8 +1409,38 @@ export class Syscalls {
 
 		let f: IFile;
 
+		if (fullpath === '/dev/zero') {
+			// reads yield zeroes; writes are discarded
+			f = new NullFile();
+			let n = task.addFile(f);
+			cb(0, n);
+			return;
+		}
+
+		if (fullpath === '/dev/stdin' || fullpath === '/dev/stdout' || fullpath === '/dev/stderr') {
+			let alias = { '/dev/stdin': 0, '/dev/stdout': 1, '/dev/stderr': 2 }[fullpath];
+			let src = task.files[alias];
+			if (!src) {
+				cb(-constants.EBADF);
+				return;
+			}
+			src.ref();
+			let n = task.addFile(src);
+			cb(0, n);
+			return;
+		}
+
 		if (fullpath === '/dev/null') {
 			f = new NullFile();
+			let n = task.addFile(f);
+			cb(0, n);
+			return;
+		}
+
+		// directories the kernel owns (/dev, /proc, /proc/tty): listing
+		// them must not fail just because they are not on disk
+		if (isSyntheticDir(fullpath)) {
+			f = new VirtualDirFile(fullpath);
 			let n = task.addFile(f);
 			cb(0, n);
 			return;
@@ -1585,6 +1623,16 @@ export class Syscalls {
 			cb(-constants.EBADF);
 			return;
 		}
+		if (file instanceof VirtualDirFile) {
+			writeStat(buf, { mode: 0o040755 });
+			cb(0);
+			return;
+		}
+		if (file instanceof TtyFile) {
+			writeStat(buf, { mode: 0o020666, rdev: makeRdev(5, 0) });
+			cb(0);
+			return;
+		}
 		if (file instanceof ProcTtyFile || file instanceof ProcPsFile || file instanceof ProcKillFile) {
 			writeProcStat(buf, file.byteLength());
 			cb(0);
@@ -1634,6 +1682,17 @@ export class Syscalls {
 		}
 		if (isProcInfoPath(fullpath)) {
 			writeProcStat(buf, 4096);
+			cb(0);
+			return;
+		}
+		if (isSyntheticDir(fullpath)) {
+			writeStat(buf, { mode: 0o040755 });
+			cb(0);
+			return;
+		}
+		if (isDevicePath(fullpath)) {
+			let dev = deviceNumbers(fullpath);
+			writeStat(buf, { mode: 0o020666, rdev: makeRdev(dev[0], dev[1]) });
 			cb(0);
 			return;
 		}

@@ -15,6 +15,7 @@ const suites = [
   ['jobs',        '作业控制：^Z / jobs / bg / fg / kill %n'],
   ['m9',          '扩展用户态：grep/sed/sort/cut/uniq/diff/du/df/mv/md5sum'],
   ['nested-sh',   '嵌套 shell：sh/exit 不再被 SIGTTIN 停住'],
+  ['devfs',       '/dev 与 /proc：目录可见、字符设备、major/minor'],
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 

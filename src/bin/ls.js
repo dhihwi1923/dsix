@@ -35,10 +35,15 @@ if (!paths.length) paths = ['.'];
 
 var code = 0;
 
+function isCharDev(st) {
+	// the kernel reports character devices with S_IFCHR set
+	return st && ((st.mode || 0) & 0o170000) === 0o020000;
+}
+
 function modeString(st) {
 	var isDir = st.isDirectory && st.isDirectory();
 	var isLink = st.isSymbolicLink && st.isSymbolicLink();
-	var t = isDir ? 'd' : (isLink ? 'l' : '-');
+	var t = isDir ? 'd' : (isLink ? 'l' : (isCharDev(st) ? 'c' : '-'));
 	var m = st.mode || 0;
 	var bits = 'rwxrwxrwx';
 	var out = '';
@@ -64,9 +69,19 @@ function emit(name, st) {
 	var when = st && st.mtime
 		? new Date(st.mtime).toISOString().slice(0, 16).replace('T', ' ')
 		: '                ';
+	var sizeCol;
+	if (isCharDev(st)) {
+		// "major, minor" in the size column is what ls -l does for /dev
+		var rdev = st.rdev || 0;
+		var major = (rdev >> 8) & 0xfff;
+		var minor = (rdev & 0xff) | ((rdev >> 12) & ~0xff);
+		sizeCol = pad(major + ', ' + minor, 7);
+	} else {
+		sizeCol = pad(st ? sizeString(st.size) : '0', 7);
+	}
 	process.stdout.write(
 		modeString(st || {}) + ' ' + pad(st && st.nlink ? st.nlink : 1, 2) + ' ' +
-		'browsix browsix ' + pad(st ? sizeString(st.size) : '0', 7) + ' ' + when + ' ' + name + '\n');
+		'browsix browsix ' + sizeCol + ' ' + when + ' ' + name + '\n');
 }
 
 // Walk the path list in order; each step calls the next.

@@ -40,7 +40,7 @@ npm run serve        # http://127.0.0.1:8099
 打开页面就能得到一个可交互的终端。跑回归测试（需要 Playwright + Chromium）：
 
 ```bash
-npm test             # 全部 13 个套件、173 项断言
+npm test             # 全部 14 个套件、184 项断言
 npm run test:one editor   # 只跑某个套件
 npm run audit        # sh 能力审计（27 项）
 ```
@@ -275,6 +275,8 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
   所以 `ln` 会明确报错而不是崩溃（`docs/PLAN-SH.md` 里记着）
 - ⚠️ 内核通过**伪文件**暴露能力（`/proc/tty/*`、`/proc/ps`、`/proc/kill`），
   而不是 ioctl(2) —— 因为预编译的 browser-node 里 ioctl/tty 都是空桩。这是有意的过渡 ABI。
+- ℹ️ `/dev` 与 `/proc` 是**内核合成**的目录（`ls /dev` 能看到 `null`/`zero`/`tty`…，
+  `ls -l` 显示 `crw-rw-rw-` 与 major,minor），它们不在只读 XHR 文件系统里。
 - ❌ **全屏程序**：`vim`/`less`/`top` —— 需要 `TERMIOS` 真正生效（目前 `TCSETS` 接受但忽略）与 `TIOCGWINSZ` 在用户态的接线
 - ❌ **wasm 程序**：`/usr/bin/ld` 依赖同步系统调用路径；`Atomics.wake` 已修（改为 `notify`），但尚未端到端验证
 - ❌ **SIGPIPE 语义**：目前以退出码 141 近似，而非真信号
