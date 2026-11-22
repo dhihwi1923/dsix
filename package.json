@@ -9,6 +9,7 @@
     "serve": "node scripts/serve.mjs 8099",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs 8099",
     "test": "node scripts/test-all.mjs",
+    "cc": "node scripts/cc-wasm.mjs",
     "test:all": "node scripts/test-all.mjs",
     "demo": "node test/demo.mjs",
     "audit": "node test/audit-shell.mjs",

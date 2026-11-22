@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// Compile one C file into a runnable system command, without touching the
+// build tree by hand.
+//
+//   npm run cc -- hello.c
+//   npm run cc -- hello.c -o greet
+//
+// The result lands in dist/fs/usr/bin and is added to index.json, so a
+// running `npm run serve` picks it up on the next page load (the browser
+// fetches the file by name; no rebuild of the image is needed).
+//
+// The compiler is the current dist's host layer: src/runtime/wasm-host.js
+// plus the wasm bytes inlined as base64, exactly like scripts/build-wasm.mjs.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dist = path.join(root, 'dist');
+
+function fail(msg) {
+	console.error('cc: ' + msg);
+	process.exit(1);
+}
+
+function findClang() {
+	if (process.env.WASI_SDK)
+		return path.join(process.env.WASI_SDK, 'bin/clang');
+	const base = path.join(root, '../toolchain');
+	if (fs.existsSync(base)) {
+		for (const d of fs.readdirSync(base)) {
+			if (!d.startsWith('wasi-sdk')) continue;
+			const c = path.join(base, d, 'bin/clang');
+			if (fs.existsSync(c)) return c;
+		}
+	}
+	return null;
+}
+
+// arguments
+const argv = process.argv.slice(2);
+let src = null;
+let outName = null;
+for (let i = 0; i < argv.length; i++) {
+	const a = argv[i];
+	if (a === '-o') outName = argv[++i];
+	else if (a === '-h' || a === '--help') {
+		console.log('usage: npm run cc -- FILE.c [-o NAME]');
+		process.exit(0);
+	} else if (a.charAt(0) === '-') fail('unknown option ' + a);
+	else src = a;
+}
+if (!src) fail('no source file (try: npm run cc -- hello.c)');
+src = path.resolve(src);
+if (!fs.existsSync(src)) fail('no such file: ' + src);
+
+const clang = findClang();
+if (!clang) fail('no wasi-sdk found (set WASI_SDK=/path/to/wasi-sdk)');
+
+const binDir = path.join(dist, 'fs/usr/bin');
+if (!fs.existsSync(binDir))
+	fail('dist/ is not built yet — run `npm run build` first');
+
+const name = outName || path.basename(src, '.c');
+const tmp = path.join(root, 'dist/.cc.wasm');
+execFileSync(clang, [
+	src, '-Os', '-o', tmp, '-Wl,--strip-all',
+	'--sysroot=' + path.join(path.dirname(path.dirname(clang)), 'share/wasi-sysroot'),
+], { stdio: ['ignore', 'inherit', 'pipe'] });
+
+const bin = fs.readFileSync(tmp);
+fs.rmSync(tmp);
+
+const mod = new WebAssembly.Module(bin);
+const exports = WebAssembly.Module.exports(mod).map((e) => e.name);
+if (!exports.includes('memory') || !exports.includes('_start'))
+	fail('compiled module does not export memory+_start');
+
+const host = fs.readFileSync(path.join(root, 'src/runtime/wasm-host.js'), 'utf8')
+	.split('__WASM_B64__').join(JSON.stringify(bin.toString('base64')));
+
+let installAs = name;
+const target = path.join(binDir, installAs);
+if (fs.existsSync(target) && !outName)
+	installAs = name + '-w';           // never clobber an existing tool
+fs.writeFileSync(path.join(binDir, installAs), host, { mode: 0o755 });
+
+// make BrowserFS see it
+const idxPath = path.join(dist, 'fs/index.json');
+const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
+idx.usr = idx.usr || {};
+idx.usr.bin = idx.usr.bin || {};
+idx.usr.bin[installAs] = null;
+fs.writeFileSync(idxPath, JSON.stringify(idx));
+
+console.log(`cc: ${path.basename(src)} -> /usr/bin/${installAs}  (${bin.length} bytes of wasm)`);
+console.log('    reload the page, then run: ' + installAs);
