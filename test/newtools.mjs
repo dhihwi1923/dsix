@@ -99,6 +99,14 @@ await p.keyboard.press('Escape'); await p.waitForTimeout(400);
 await p.keyboard.type(':wq', { delay: 120 }); await p.keyboard.press('Enter');
 await p.waitForTimeout(1500);
 check(await runWait('cat /tmp/vi.txt', /^Xone\s*$/m), 'vi 插入并保存');
+// :q on an unmodified buffer must leave the editor (this used to fail
+// because raw-mode input was delivered twice)
+await send('vi /tmp/vi.txt');
+await p.waitForTimeout(1800);
+await p.keyboard.type(':q', { delay: 120 });
+await p.keyboard.press('Enter');
+await p.waitForTimeout(1200);
+check(await runWait('echo after-vi-quit', /^after-vi-quit\s*$/m), 'vi :q 能退出');
 
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 console.log('\n--- 屏幕 ---\n' + (await screen()).split('\n').slice(-10).join('\n'));

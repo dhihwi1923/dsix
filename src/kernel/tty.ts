@@ -350,6 +350,17 @@ export class Tty {
 			}
 		}
 
+		// raw mode: every byte goes to the reader as it arrives.  In
+		// particular the line buffer must not be used here -- accumulating
+		// a line and then committing it again on newline delivered every
+		// keystroke twice (vi/ed read ":q" and then received ':q\n').
+		if (!this.icanon) {
+			this.queue.push(new Buffer([b]));
+			this.queuedBytes += 1;
+			this.releaseReader();
+			return;
+		}
+
 		if (b === CR || b === LF) {
 			// enter: terminate the line
 			this.echoBytes('\r\n');
@@ -382,18 +393,13 @@ export class Tty {
 			return;
 		}
 
-		// regular character
+		// regular character (canonical mode: buffer the line)
 		this.line.push(b);
-		if (this.icanon && this.echo) {
+		if (this.echo) {
 			// echo immediately for responsiveness; the terminal
 			// emulator handles the actual rendering
 			let ch = String.fromCharCode(b);
 			this.echoBytes(ch);
-		} else if (!this.icanon) {
-			// raw mode: deliver immediately
-			this.queue.push(new Buffer([b]));
-			this.queuedBytes += 1;
-			this.releaseReader();
 		}
 	}
 

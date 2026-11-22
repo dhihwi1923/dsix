@@ -540,7 +540,6 @@ function handleInsert(ch) {
 
 var buffer = '';
 function onKey(chunk) {
-	if (typeof console !== 'undefined' && globalThis.__VI_DEBUG) console.log('[vi] chunk ' + JSON.stringify(String(chunk)) + ' mode=' + mode);
 	buffer += String(chunk);
 	while (buffer.length) {
 		var ch = buffer[0];
