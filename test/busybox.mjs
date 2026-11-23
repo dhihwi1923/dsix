@@ -120,6 +120,13 @@ await run('echo data > /tmp/bx/s1');
 check(await runWait('install -D /tmp/bx/s1 /tmp/bx/deep/s2; cat /tmp/bx/deep/s2', /^data\s*$/m), 'install -D');
 check(await runWait('unlink /tmp/bx/s1; echo gone=$?', /gone=1/m), 'unlink 后文件不存在');
 
+// --- third batch --------------------------------------------------------
+check(await runWait('echo abc | dd conv=ucase', /^ABC/m), 'dd conv=ucase');
+check(await runWait('printf "0123456789" > /tmp/bx/dd1; dd if=/tmp/bx/dd1 bs=2 count=3 2>/dev/null; echo', /012345/m), 'dd bs/count');
+check(await runWait('nice echo nice-ok', /^nice-ok$/m), 'nice 运行命令');
+await run('sleep 20 &');
+check(await runWait('killall sleep; echo rc=$?', /rc=[01]/m), 'killall');
+
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 console.log('\n--- 屏幕 ---\n' + (await screen()).split('\n').slice(-10).join('\n'));
 if (fails) { console.log(fails + ' failure(s)'); process.exit(1); }
