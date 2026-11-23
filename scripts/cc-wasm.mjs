@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { knownImports } from './build-wasm.mjs';
+import { packFs } from './pack-fs.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -121,4 +122,5 @@ idx.usr.bin[installAs] = null;
 fs.writeFileSync(idxPath, JSON.stringify(idx));
 
 console.log(`cc: ${path.basename(src)} -> /usr/bin/${installAs}  (${bin.length} bytes of wasm)`);
+packFs(dist);
 console.log('    reload the page, then run: ' + installAs);

@@ -3859,6 +3859,12 @@ export function Boot(fsType: string, fsArgs: any[], cb: BootCallback, args: Boot
 		setImmediate(cb, 'unknown FileSystem type: ' + fsType);
 		return;
 	}
+	// a packed image arrives as a plain Uint8Array; ZipFS wants a Buffer
+	fsArgs = fsArgs.map((a: any) => {
+		if (a instanceof Uint8Array && !(a instanceof ArrayBuffer))
+			return browserfs.Buffer.from ? browserfs.Buffer.from(a) : new browserfs.Buffer(a);
+		return a;
+	});
 	let asyncRoot = new (Function.prototype.bind.apply(rootConstructor, [null].concat(fsArgs)));
 	asyncRoot.supportsSynch = function(): boolean { return false; };
 
@@ -3921,9 +3927,40 @@ export function BrowsixFSes(): any {
 	return (<any>bfs).FileSystem;
 }
 
+/**
+ * Boot from a packed image (dist/fs.data, a stored ZIP).
+ *
+ * The platform only allows whitelisted file extensions, and the image is
+ * full of extensionless files, so the whole tree ships as one .data blob.
+ * One XHR instead of ~150, and it works under any sub-path.
+ */
+export function BootZip(url: string, cb: BootCallback, args: BootArgs = {}): void {
+	let req = new XMLHttpRequest();
+	req.open('GET', url, true);
+	req.responseType = 'arraybuffer';
+	req.onreadystatechange = function (): void {
+		if (req.readyState !== 4)
+			return;
+		if (req.status !== 200 && req.status !== 0) {
+			cb('cannot load ' + url + ' (' + req.status + ')', undefined);
+			return;
+		}
+		try {
+			let bytes = new Uint8Array(req.response);
+			// browserfs lives inside Boot(); construct the module there by
+			// handing over the raw bytes through a tiny loader
+			Boot('ZipFS', [bytes], cb, args);
+		} catch (e) {
+			cb('cannot read ' + url + ': ' + e, undefined);
+		}
+	};
+	req.send();
+}
+
 // install our Boot method in the global scope
 if (typeof window !== 'undefined') {
 	(<any>window).Boot = Boot;
+	(<any>window).BootZip = BootZip;
 	(<any>window).BootWith = BootWith;
 	(<any>window).BrowsixFSes = BrowsixFSes;
 }

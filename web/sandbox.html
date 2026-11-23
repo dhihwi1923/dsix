@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sandbox harness — simulates the TOY embedding</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ccc; font: 13px monospace; }
+  iframe { width: 100%; height: 100vh; border: 0; }
+</style>
+<!-- allow-scripts without allow-same-origin = opaque origin: no SAB, no
+     storage, no service worker, and XHR from the frame is cross-origin -->
+<iframe src="./index.html" sandbox="allow-scripts"></iframe>

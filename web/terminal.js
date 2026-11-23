@@ -58,7 +58,12 @@
 
   function boot() {
     setStatus('', '正在装载文件系统…');
-    window.Boot('XmlHttpRequest', ['index.json', 'fs', true], function (err, k) {
+    // One packed image (./fs.data) instead of ~150 XHRs: the upload has no
+    // extensionless files and it works under any sub-path (./toy/<slug>/).
+    const bootFn = window.BootZip || function (u, cb, args) {
+      window.Boot('XmlHttpRequest', ['index.json', 'fs', true], cb, args);
+    };
+    bootFn('./fs.data', function (err, k) {
       if (err) {
         setStatus('err', '启动失败：' + err);
         term.write('\r\n\x1b[31m启动失败: ' + String(err) + '\x1b[0m\r\n');

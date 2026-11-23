@@ -8,6 +8,7 @@
 // Usage: node scripts/build.mjs [--dev]
 
 import { execFileSync } from 'node:child_process';
+import { packFs } from './pack-fs.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -252,6 +253,12 @@ log('copying web front-end');
 for (const f of fs.readdirSync(path.join(root, 'web'))) {
   fs.cpSync(path.join(root, 'web', f), path.join(dist, f), { recursive: true });
 }
+
+// pack the image for the front-end: one .data file, no extensionless
+// files in the upload, and no per-file XHR
+const packed = packFs(dist);
+if (packed)
+  log('packed fs.data (' + packed.entries + ' entries, ' + (packed.size / 1024 / 1024).toFixed(1) + ' MB)');
 
 const total = execFileSync('du', ['-sh', dist]).toString().split('\t')[0].trim();
 log('done → dist/ (' + total + ')');

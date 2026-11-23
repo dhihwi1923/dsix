@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileC, findEmcc } from './build-c.mjs';
+import { packFs } from './pack-fs.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -54,4 +55,5 @@ idx.usr.bin[installAs] = null;
 fs.writeFileSync(idxPath, JSON.stringify(idx));
 
 console.log(`cc-js: ${path.basename(src)} -> /usr/bin/${installAs}  (${code.length} bytes of JavaScript)`);
+packFs(dist);
 console.log('       reload the page, then run: ' + installAs);
