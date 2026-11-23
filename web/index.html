@@ -34,6 +34,14 @@
   #landing .hint code { background: #20262a; padding: 1px 5px; border-radius: 3px; color: #b9c7cf; }
   #landing .caps { margin: 10px 0 0; color: #6a747a; font-size: 11px; }
   #landing .caps.warn { color: #c8a35a; }
+  @media (max-width: 560px) {
+    #landing h1 { font-size: 24px; }
+    #landing ul { grid-template-columns: 1fr; }
+    #landing .pitch { font-size: 14px; }
+    #bar { gap: 6px; padding: 0 8px; overflow-x: auto; }
+    #bar button { padding: 3px 7px; font-size: 10px; }
+    #bar .title { font-size: 11px; }
+  }
   #bar {
     display: flex; align-items: center; gap: 10px;
     height: 34px; padding: 0 12px;

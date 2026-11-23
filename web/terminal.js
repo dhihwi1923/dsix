@@ -85,6 +85,7 @@
       landing.classList.add('hide');
       setTimeout(() => { landing.style.display = 'none'; }, 260);
       try { term.focus(); } catch (e) {}
+      try { term.refresh(0, term.rows - 1); } catch (e) {}
       if (params.get('skip') === '1') return;
     }
     if (skip) { landing.style.display = 'none'; return; }
@@ -106,6 +107,14 @@
     const bootFn = window.BootZip || function (u, cb, args) {
       window.Boot('XmlHttpRequest', ['index.json', 'fs', true], cb, args);
     };
+    const bootArgs = {
+      readOnly: false,
+      onProgress: (loaded, total) => {
+        if (!total) return;
+        const pct = Math.round(loaded * 100 / total);
+        setStatus('', '正在装载系统镜像 ' + pct + '%');
+      },
+    };
     bootFn('./fs.data', function (err, k) {
       if (err) {
         setStatus('err', '启动失败：' + err);
@@ -116,6 +125,11 @@
       kernel = k;
       window.kernel = k;
       k.caps = caps;
+      // the shell runs in a worker and cannot see page globals, so publish
+      // the capabilities as a file
+      try {
+        k.fs.writeFile('/etc/browsix-caps', JSON.stringify(caps), function () {});
+      } catch (e) {}
       if (!caps.sab) {
         term.write('\r\n\x1b[33m[沙箱模式]\x1b[0m 本页没有 SharedArrayBuffer（缺少 COOP/COEP 头）：\r\n' +
           '  JavaScript 程序、shell、管道、编辑器都可用；\r\n' +
@@ -126,11 +140,15 @@
       k.restorePersist(function () {
         setStatus('on', '就绪 — 浏览器内的 POSIX 环境');
         startShell();
-        let wantTree = true;
-        try { wantTree = localStorage.getItem('browsix.treeOpen') !== '0'; } catch (e) {}
+        // the tree is useful on a wide screen and in the way on a phone
+        let wantTree = window.innerWidth >= 700;
+        try {
+          const saved = localStorage.getItem('browsix.treeOpen');
+          if (saved !== null) wantTree = saved !== '0';
+        } catch (e) {}
         setTreeVisible(wantTree);
       });
-    }, { readOnly: false });
+    }, bootArgs);
   }
 
   // ---------------------------------------------------------- uploads

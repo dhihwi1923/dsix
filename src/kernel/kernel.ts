@@ -3949,6 +3949,14 @@ export function BootZip(url: string, cb: BootCallback, args: BootArgs = {}): voi
 	let req = new XMLHttpRequest();
 	req.open('GET', url, true);
 	req.responseType = 'arraybuffer';
+	// report progress while the image downloads (it is ~7 MB)
+	if (args && typeof (<any>args).onProgress === 'function')
+		req.onprogress = function (ev: any): void {
+			try {
+				if (ev.lengthComputable)
+					(<any>args).onProgress(ev.loaded, ev.total);
+			} catch (e) { /* ignore */ }
+		};
 	req.onreadystatechange = function (): void {
 		if (req.readyState !== 4)
 			return;
