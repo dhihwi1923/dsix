@@ -633,9 +633,20 @@ function raw(on, cb) {
 }
 
 function quit(code) {
-	raw(false, function () {
-		write('\x1b[?1049l');
+	// Leave the screen and the terminal's line state clean, and do not
+	// hang if one of these asynchronous writes never calls back: the shell
+	// is waiting for us either way.
+	var finished = false;
+	function finish() {
+		if (finished) return;
+		finished = true;
 		process.exit(code || 0);
+	}
+	setTimeout(finish, 400);
+	fs.writeFile('/proc/tty/reset', '1', function () {
+		raw(false, function () {
+			process.stdout.write('\x1b[?1049l\x1b[2J\x1b[H', finish);
+		});
 	});
 }
 
