@@ -1,41 +1,91 @@
 #!/usr/bin/env node
-// help — list what you can do in this system.
+// help — what this system can do.
 'use strict';
-
 var out = process.stdout;
 
-function w(s) { out.write(s); }
+var SECTIONS = [
+	['shell builtins', [
+		['cd DIR', 'change directory'],
+		['pwd', 'print working directory'],
+		['exit [N]', 'leave the shell'],
+		['export V=1', 'set an environment variable'],
+	]],
+	['view / edit', [
+		['vi FILE', 'modal editor: i insert, Esc normal, :wq save, :q quit'],
+		['ed [-p PS] FILE', 'line editor: a append, . end, 1,$p print, w write, q quit'],
+		['less / more FILE', 'pager: space/b, g/G, /search, q'],
+		['cat head tail tac rev', 'dump and reverse text'],
+		['nl fold expand unexpand', 'line numbers, wrapping, tab conversion'],
+	]],
+	['search / compare', [
+		['grep -ivnclq PAT', 'regex search'],
+		['sed -n / s///', 'stream editor'],
+		['awk PROGRAM', 'pattern/action: $1..$NF, NR, arrays, BEGIN/END, printf'],
+		['find PATH -name/-type', 'walk a tree'],
+		['diff / cmp / comm', 'compare files'],
+		['sort -rnu uniq -cdu cut -d/-c', 'text pipelines'],
+		['tr paste split shuf', 'transform and shuffle'],
+	]],
+	['files', [
+		['ls -la stat du df', 'list and inspect'],
+		['cp mv rm mkdir rmdir ln', 'the usual'],
+		['touch truncate dd install', 'create, resize, copy'],
+		['readlink realpath basename dirname', 'paths'],
+		['mktemp split split -l N', 'temporaries and splitting'],
+		
+	]],
+	['encoding / digests', [
+		['base64 base32', 'encode; -d to decode'],
+		['uuencode uudecode', 'traditional uuencode'],
+		['md5sum sha1sum sha256sum', 'checksums'],
+		['cksum', 'POSIX CRC-32 (not zlib)'],
+		['od hexdump xxd strings ascii', 'binary inspection'],
+		['dos2unix unix2dos', 'CRLF conversion'],
+	]],
+	['processes', [
+		['ps top pstree', 'process table, live view, tree'],
+		['kill -SIG PID', 'signal a process'],
+		['pkill / killall PAT', 'signal by name'],
+		['pidof pgrep -l', 'find pids'],
+		['jobs fg bg ^Z', 'job control'],
+		['nice renice time timeout watch', 'scheduling and repetition'],
+		['sleep usleep yes', 'waiting'],
+	]],
+	['system', [
+		['uname hostname uptime free nproc', 'system information'],
+		['id whoami groups logname', 'identity'],
+		['su [-c CMD] [USER]', 'switch user (root needs a password)'],
+		['passwd [USER]', 'change a password'],
+		['env printenv export', 'environment'],
+		['stty tty reset clear', 'terminal control'],
+		['date cal banner', 'dates and decoration'],
+		['seq expr printf factor ipcalc', 'numbers'],
+		['which wget curl', 'lookup and download'],
+		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
+	]],
+	['keyboard', [
+		['Tab', 'complete commands and paths'],
+		['Up / Down', 'history (persisted)'],
+		['Ctrl-R', 'reverse search'],
+		['Ctrl-C', 'interrupt the foreground job'],
+		['Ctrl-Z', 'suspend it, then: jobs / fg / bg'],
+		['Ctrl-D', 'end of input / leave the shell'],
+	]],
+];
 
-w('\n');
-w('  Browsix — a POSIX-like system running inside your browser.\n');
-w('\n');
-w('  Every command below is a real process in its own Web Worker;\n');
-w('  pipes and redirections are handled by the kernel.\n');
-w('\n');
-w('  shell builtins\n');
-w('    cd <dir>        change directory\n');
-w('    pwd             print working directory\n');
-w('    exit            leave the shell\n');
-w('\n');
-w('  files\n');
-w('    ls -la  cat  head  tail  wc  cp  mv  rm  mkdir  rmdir  touch  stat\n');
-w('    du  df  ln  basename  dirname  realpath\n');
-w('  text\n');
-w('    grep -ivnclq  sed -n  sort -rnu  cut -d/-c  uniq -cdu  tr  diff\n');
-w('  checksums\n');
-w('    md5sum  sha1sum\n');
-w('  processes\n');
-w('    ps  kill  sleep  xargs  exec\n');
-w('  system\n');
-w('    env  which  date  time  uname  hostname  whoami  id  tty  uptime  su  passwd\n');
-  w('    stty  seq  yes  clear  reset  tty  uptime\n');
-w('\n');
-w('  keyboard\n');
-w('    Tab             complete commands and paths\n');
-w('    Up / Down       history (persisted)\n');
-w('    Ctrl-R          reverse search\n');
-w('    Ctrl-C          interrupt the foreground job\n');
-w('    Ctrl-Z          suspend it (then: jobs / fg / bg)\n');
-w('    Ctrl-D          end of input / exit the shell\n');
-w('\n');
-process.exit(0);
+function pad(s, n) { while (s.length < n) s += ' '; return s; }
+
+var text = '\n  Browsix — a POSIX-like system running inside your browser.\n\n' +
+	'  Every command is a real process in its own Web Worker; pipes and\n' +
+	'  redirections go through the kernel.  Type a command with no arguments\n' +
+	'  for its usage.  The full list lives in docs/TOOLS.md in the repository.\n\n';
+
+SECTIONS.forEach(function (sec) {
+	text += '  ' + sec[0] + '\n';
+	sec[1].forEach(function (row) {
+		text += '    ' + pad(row[0], 34) + row[1] + '\n';
+	});
+	text += '\n';
+});
+
+out.write(text, function () { process.exit(0); });

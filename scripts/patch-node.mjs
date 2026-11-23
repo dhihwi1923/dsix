@@ -261,6 +261,18 @@ replaceOnce(
             return modFork;`,
   'fork module registration');
 
+// 6. process.cwd(): the kernel hands back the directory as raw bytes, so
+//    cwd() returned a byte array ("47,116,109,112") instead of "/tmp".
+replaceOnce(
+  `            _this.pwd = cwd;`,
+  `            _this.pwd = (typeof cwd === 'string') ? cwd : (function (bytes) {
+                var out = '';
+                for (var i = 0; i < bytes.length && bytes[i] !== 0; i++)
+                    out += String.fromCharCode(bytes[i]);
+                return out;
+            })(cwd);`,
+  'cwd decoding');
+
 // A malformed patch must fail the build, not the browser.
 try {
   new Function(src);
