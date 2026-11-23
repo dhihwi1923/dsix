@@ -105,6 +105,21 @@ check(await runWait('groups', /browsix/m), 'groups');
 check(await runWait('cal 11 2026 | head -2', /November 2026/m), 'cal');
 check(await runWait('banner hi', /#####/, 6000), 'banner');
 
+// --- second batch: digests, encoding, misc -------------------------------
+check(await runWait('echo hello | cksum', /3015617425 6/), 'cksum 与 POSIX 一致');
+check(await runWait('echo hello | base32', /^NBSWY3DPBI======/m), 'base32 编码');
+check(await runWait('echo hello | base32 | base32 -d', /^hello\s*$/m), 'base32 往返');
+check(await runWait('echo abc | hexdump -C', /61 62 63 0a/m), 'hexdump -C');
+check(await runWait('factor 12', /12: 2 2 3/m), 'factor');
+check(await runWait('ipcalc 192.168.1.10/24', /Network:\s+192\.168\.1\.0\/24/m), 'ipcalc');
+await run('echo hi > /tmp/bx/u.txt');
+check(await runWait('uuencode /tmp/bx/u.txt u.txt > /tmp/bx/u.enc; uudecode /tmp/bx/u.enc; cat u.txt', /^hi\s*$/m), 'uuencode/uudecode 往返');
+check(await runWait('printf "a\\tb\\n" | expand -t 4 | od -c', /a\s+b/m), 'expand');
+check(await runWait('printf "one\\ntwo\\n" | nl -w 3', /^\s+1\s+one/m), 'nl');
+await run('echo data > /tmp/bx/s1');
+check(await runWait('install -D /tmp/bx/s1 /tmp/bx/deep/s2; cat /tmp/bx/deep/s2', /^data\s*$/m), 'install -D');
+check(await runWait('unlink /tmp/bx/s1; echo gone=$?', /gone=1/m), 'unlink 后文件不存在');
+
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 console.log('\n--- 屏幕 ---\n' + (await screen()).split('\n').slice(-10).join('\n'));
 if (fails) { console.log(fails + ' failure(s)'); process.exit(1); }
