@@ -148,6 +148,35 @@ fork.waitpid(pid, function (st) { /* st.code */ });
 
 默认关闭，`BROWSIX_FORK=1` 打开；`fork-demo` 是现成的演示。
 
+## busybox 批次
+
+| 命令 | 说明 |
+|---|---|
+| `find` | `-name -iname -type -maxdepth -mindepth -size -newer -empty -print -print0 -exec` |
+| `expr` | 算术（`+ - * / %`）、比较（`= != < <= > >=`）、`&` / `\|`，退出码遵循 POSIX |
+| `printf` | `%d %s %x %o %f %e %c %b`，支持 `-`/`0` 填充和宽度/精度 |
+| `od` | `-A d/o/x`、`-t x1/o1/c` 及短选项 `-c -b -d -x -o`、`-N` |
+| `xxd` / `xxd -r` | 十六进制转储与回转，`-p` 纯十六进制 |
+| `strings` | `-n N` 最小长度 |
+| `mktemp` | `-d`、`-p DIR`、模板 |
+| `nproc` / `free` | 从 `/proc/cpuinfo`、`/proc/meminfo` 读取，`free -h/-m/-g/-b` |
+| `pidof` / `pgrep` | `pgrep -f -l -x -n -o`；退出码 1 表示没找到 |
+| `pkill` | `-f`、`-9`/`-TERM`…，通过 `/proc/kill` 发信号 |
+| `pstree` | 从 `/proc/<pid>/stat` 的 ppid 构建进程树 |
+| `readlink` | `-f` 规范化路径 |
+| `truncate` | `-s N/+N/-N`（无 ftruncate，读写实现，适合文本） |
+| `split` | `-l/-b/-d/-a/--additional-suffix` |
+| `paste` / `fold` / `rev` / `shuf` | 常规文本工具 |
+| `cmp` / `comm` | 字节比较、排序文件比较 |
+| `timeout` | `-s SIGNAL SECONDS CMD`，超时返回 124 |
+| `sha256sum` | 纯 JS SHA-256 |
+| `dos2unix` / `unix2dos` | CRLF 转换 |
+| `cal` / `banner` / `printenv` / `logname` / `groups` | 杂项 |
+
+顺带修的一类问题：**写完立刻 `process.exit()` 会丢输出**（缓冲区还没刷），所有工具
+改成"写到回调里再退出"；`cal`/`banner` 之类不显式退出的工具在管道读端提前关闭时
+会挂住 shell，现在也统一在最后一次写之后退出。
+
 ## /usr/local
 
 `/usr/local`（`bin`、`lib`、`share`）是属于用户的可写系统目录：
