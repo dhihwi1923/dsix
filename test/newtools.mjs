@@ -70,9 +70,9 @@ check(await runWait('awk "{a[\\$1]=1} END {print length(a)}" /tmp/n.txt', /^3\s*
 check(await runWait('top -b -n 1 | head -3', /Tasks:.*total/m), 'top 批量模式');
 
 // --- fork (off by default) ---------------------------------------------
-check(await runWait('BROWSIX_FORK=1 fork-demo', /parent: child pid=\d+/m), 'fork: 父进程拿到 pid');
-check(/child: pid=0/.test(await screen()), 'fork: 子进程运行了');
-check(/child exited with 0/.test(await screen()), 'fork: waitpid 拿到退出码');
+check(await runWait('BROWSIX_FORK=1 fork-demo', /parent: children \d+ and \d+/m), 'fork: 父进程拿到两个 pid');
+check(/child A: my fork index is 0/.test(await screen()), 'fork: 子进程运行了');
+check(/parent: first exited 0\/0/.test(await screen()), 'fork: waitpid 拿到退出码');
 
 // --- ed -----------------------------------------------------------------
 await run('printf "alpha\\nbeta\\n" > /tmp/ed.txt');

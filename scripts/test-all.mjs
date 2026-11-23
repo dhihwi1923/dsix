@@ -13,6 +13,8 @@ const suites = [
   ['watchdog',    '焊死进程回收与会话恢复'],
   ['termios',     'termios：stty / 回显 / raw'],
   ['tools',       '用户态工具：ps/kill/env/which/date/seq/tr/tail'],
+  ['newtools',    '新工具：ascii base64 tac awk top ed vi fork'],
+  ['busybox',     'busybox 批次：find/expr/od/pgrep/pkill/...'],
   ['jobs',        '作业控制：^Z / jobs / bg / fg / kill %n'],
   ['m9',          '扩展用户态：grep/sed/sort/cut/uniq/diff/du/df/mv/md5sum'],
   ['nested-sh',   '嵌套 shell：sh/exit 不再被 SIGTTIN 停住'],
