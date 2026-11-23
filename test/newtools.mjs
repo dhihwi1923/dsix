@@ -71,8 +71,8 @@ check(await runWait('top -b -n 1 | head -3', /Tasks:.*total/m), 'top 批量模�
 
 // --- fork (off by default) ---------------------------------------------
 check(await runWait('BROWSIX_FORK=1 fork-demo', /parent: children \d+ and \d+/m), 'fork: 父进程拿到两个 pid');
-check(/child A: my fork index is 0/.test(await screen()), 'fork: 子进程运行了');
-check(/parent: first exited 0\/0/.test(await screen()), 'fork: waitpid 拿到退出码');
+check(/child A: index 0/.test(await screen()), 'fork: 子进程运行了');
+check(/parent: one child exited 0\/0/.test(await screen()) && /the other exited 7\/0/.test(await screen()), 'fork: waitpid 拿到退出码');
 
 // --- ed -----------------------------------------------------------------
 await run('printf "alpha\\nbeta\\n" > /tmp/ed.txt');

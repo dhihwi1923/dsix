@@ -1,33 +1,43 @@
 #!/usr/bin/env node
-// fork-demo — demonstrates the fork() emulation.
+// fork-demo — the fork() emulation, end to end.
 //
 //   BROWSIX_FORK=1 fork-demo
 //
-// Two forks in a row: the first child and the second child each run the
-// same program, but only the matching fork() call returns 0 in each.
+// fork() returns 0 in the child and the child's pid in the parent.  The
+// child is a *new process running this program from the top* (a JavaScript
+// heap cannot be copied), so the code before the call runs twice — that is
+// the documented approximation.
 'use strict';
 var fork = require('browsix-fork');
 
-var first = fork.fork();
-if (first === 0) {
-	process.stdout.write('child A: my fork index is 0\n');
-	process.exit(0);
-}
-if (first < 0) {
-	process.stdout.write((fork.error || 'fork failed') + '\n');
-	process.exit(1);
+function main() {
+	var a = fork.fork();
+	if (a === 0) {
+		process.stdout.write('child A: index 0, working on /tmp/fork-a\n');
+		setTimeout(function () { process.exit(0); }, 120);
+		return;
+	}
+	if (a < 0) {
+		process.stdout.write((fork.error || 'fork failed') + '\n');
+		process.exit(1);
+	}
+
+	var b = fork.fork();
+	if (b === 0) {
+		process.stdout.write('child B: index 1, working on /tmp/fork-b\n');
+		setTimeout(function () { process.exit(7); }, 200);
+		return;
+	}
+
+	process.stdout.write('parent: children ' + a + ' and ' + b + '\n');
+	// waitpid(-1) is "whichever child exits first"
+	fork.waitpid(-1, function (code, signal) {
+		process.stdout.write('parent: one child exited ' + code + '/' + signal + '\n');
+		fork.waitpid(-1, function (code2, signal2) {
+			process.stdout.write('parent: the other exited ' + code2 + '/' + signal2 + '\n');
+			process.exit(0);
+		});
+	});
 }
 
-var second = fork.fork();
-if (second === 0) {
-	process.stdout.write('child B: my fork index is 1\n');
-	process.exit(0);
-}
-process.stdout.write('parent: children ' + first + ' and ' + second + '\n');
-fork.waitpid(first, function (code, signal) {
-	process.stdout.write('parent: first exited ' + code + '/' + signal + '\n');
-	fork.waitpid(second, function (code2, signal2) {
-		process.stdout.write('parent: second exited ' + code2 + '/' + signal2 + '\n');
-		process.exit(0);
-	});
-});
+main();

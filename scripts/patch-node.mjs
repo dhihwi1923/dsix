@@ -190,19 +190,36 @@ replaceOnce(
     // waitpid(pid, cb); pid < 0 waits for any child.  The status is
     // decoded like wait(2):  code >= 0 for a normal exit,
     // 128 + signal for a signal death.
+    // waitpid(pid, cb) / waitpid(-1, cb): (-1) returns the first child that
+    // exits *and has not been reported yet*, like a shell's wait.
     api.waitpid = function (pid, cb) {
-        var target2 = pid;
-        var known = Object.keys(children);
-        if (target2 < 0 && known.length === 1) target2 = Number(known[0]);
-        var c = children[target2];
-        if (!c) { cb(-1, 0); return; }
-        // the child may already be gone by the time we wait
-        if (c.exitCode !== undefined && c.exitCode !== null)
-            return cb(c.exitCode, 0);
-        c.on('exit', function (code, signal) {
+        var keys = (pid < 0)
+            ? Object.keys(children).filter(function (k) { return !children[k]._reaped; })
+            : [String(pid)];
+        if (!keys.length) { cb(-1, 0); return; }
+        var done = false;
+        function report(k, code, signal) {
+            if (done) return;
+            done = true;
+            var c = children[k];
+            if (c) c._reaped = true;
             if (signal) return cb(-1, 128 + signal);
             cb(code === null || code === undefined ? -1 : code, 0);
+        }
+        var pending = keys.length;
+        keys.forEach(function (k) {
+            var c = children[k];
+            if (!c) { if (--pending === 0) report(k, -1, 0); return; }
+            if (c.exitCode !== undefined && c.exitCode !== null)
+                return report(k, c.exitCode, 0);
+            c.on('exit', function (code, signal) { report(k, code, signal); });
         });
+    };
+    // kill a forked child through the kernel's /proc/kill
+    api.kill = function (pid, sig) {
+        var fs = _require('fs');
+        fs.writeFile('/proc/kill', String(pid) + ' ' + (sig === undefined ? 15 : sig), function () {});
+        return 0;
     };
     return api;
 })();
