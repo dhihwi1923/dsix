@@ -262,3 +262,16 @@ fork.waitpid(pid, function (st) { console.log('child exited', st.code); });
   执行完 `process.exit()` 之后如果再调用 `fork()` 会返回 -1 而不是再造一个
   子进程
 - 演示：`BROWSIX_FORK=1 fork-demo`
+
+---
+
+## 10. 命令清单
+
+`npm run build` 之后可以从 `dist/fs/index.json` 生成：见 [TOOLS.md](TOOLS.md)。
+新增工具的建议做法：
+
+1. `src/bin/名字.js`，第一行 `#!/usr/bin/env node`
+2. 读文件用异步 `fs.readFile`（`*Sync` 在这个运行时是坏的）
+3. **写完输出要在回调里再 `process.exit()`**，否则退出会丢缓冲；
+   不显式退出又可能在管道读端提前关闭时挂住 shell
+4. 加进 `test/` 的套件，`scripts/test-all.mjs` 里登记
