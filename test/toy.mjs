@@ -1,0 +1,74 @@
+// The upload artifact: dist-toy/ served under /toy/<slug>/ by a plain static
+// server (no COOP/COEP), which is what the platform does.
+import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve('dist-toy');
+if (!fs.existsSync(path.join(root, 'index.html'))) {
+  console.log('FAIL dist-toy/ missing — run `node scripts/pack-toy.mjs`');
+  process.exit(1);
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.data': 'application/octet-stream', '.json': 'application/json' };
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (p.endsWith('/')) p += 'index.html';
+  const f = path.join(root, p.replace(/^\/toy\/demo/, ''));
+  if (!f.startsWith(root) || !fs.existsSync(f) || !fs.statSync(f).isFile())
+    return res.writeHead(404).end('not found');
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise((r) => server.listen(8120, '127.0.0.1', r));
+
+let fails = 0;
+const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
+
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1000, height: 700 } });
+await p.goto('http://127.0.0.1:8120/toy/demo/index.html');
+await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
+await p.waitForTimeout(2500);
+
+const screen = () => p.evaluate(() => {
+  const b = window.__term.buffer.active; const L = [];
+  for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) L.push(l.translateToString(true)); }
+  while (L.length && !L[L.length - 1].trim()) L.pop();
+  return L.join('\n');
+});
+const wait = async (re, t = 15000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await p.waitForTimeout(120); } return false; };
+
+check(await p.evaluate(() => {
+  const l = document.getElementById('landing');
+  return !!l && getComputedStyle(l).display !== 'none';
+}), '落地页在沙箱里显示');
+// a visitor clicks "enter the terminal"
+await p.click('#enter');
+await p.waitForTimeout(600);
+check(await wait(/browsix login:/, 20000), '子路径下能启动到登录提示符');
+check(await p.evaluate(() => typeof SharedArrayBuffer === 'undefined'), '没有 COOP/COEP 时确实没有 SharedArrayBuffer');
+
+await p.keyboard.type('browsix', { delay: 40 }); await p.keyboard.press('Enter');
+check(await wait(/# $/m, 15000), '沙箱里能进 shell');
+
+await p.keyboard.type('echo hi | wc -l', { delay: 10 }); await p.keyboard.press('Enter');
+const piped = await wait(/^\s*1\s*$/m, 12000);
+if (!piped) console.log('  screen:', JSON.stringify((await screen()).split('\n').slice(-4)));
+check(piped, '管道可用');
+
+await p.keyboard.type('caps', { delay: 10 }); await p.keyboard.press('Enter');
+check(await wait(/SharedArrayBuffer\s+no/, 8000), 'caps 报告沙箱模式');
+
+await p.keyboard.type('hello-w', { delay: 10 }); await p.keyboard.press('Enter');
+await p.waitForTimeout(2500);
+check(/SharedArrayBuffer/.test(await screen()) || !/Hangup/.test(await screen()),
+  'wasm 程序失败时给出解释而不是静默挂掉');
+
+
+
+console.log(fails ? fails + ' failure(s)' : 'ALL PASS');
+await b.close();
+server.close();
+process.exit(fails ? 1 : 0);

@@ -90,7 +90,9 @@
     if (skip) { landing.style.display = 'none'; return; }
     if (enter) enter.addEventListener('click', go);
     document.addEventListener('keydown', function (e) {
-      if (landing.style.display !== 'none' && (e.key === 'Enter' || e.key === ' ')) {
+      // only Enter: swallowing Space would break typing once the terminal
+      // is behind the landing
+      if (landing.style.display !== 'none' && e.key === 'Enter') {
         e.preventDefault();
         go();
       }
