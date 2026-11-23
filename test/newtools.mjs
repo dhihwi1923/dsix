@@ -16,19 +16,23 @@ const screen = () => p.evaluate(() => {
   while (L.length && !L[L.length - 1].trim()) L.pop();
   return L.join('\n');
 });
-// a prompt is a line that is exactly "# " (command echoes start with it too)
-const prompts = async () => ((await screen()).match(/^#\s*$/gm) || []).length;
 async function waitPrompt(t = 15000) {
-  const want = (await prompts()) + 1;
+  // A command's output scrolls the prompt to the bottom; while something is
+  // still running the last line is that output instead.  (Counting prompts
+  // does not work: the terminal rewrites the current line in place, so the
+  // total stays the same.)
   const s = Date.now();
   while (Date.now() - s < t) {
-    if ((await prompts()) >= want) return true;
-    await p.waitForTimeout(100);
+    const lines = (await screen()).split('\n');
+    const last = lines[lines.length - 1] || '';
+    if (/^#\s*$/.test(last) || /#\s*$/.test(last)) return true;
+    await p.waitForTimeout(80);
   }
   return false;
 }
 let fails = 0;
-const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
+const t0 = Date.now();
+const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label + '  +' + ((Date.now() - t0) / 1000).toFixed(1) + 's'); if (!ok) fails++; };
 async function run(cmd) {
   await p.keyboard.type(cmd, { delay: 3 });
   await p.keyboard.press('Enter');
