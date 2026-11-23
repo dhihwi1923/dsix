@@ -81,7 +81,9 @@ check(await runWait('pkill -9 sleep; echo rc=$?', /rc=[01]/m), 'pkill 杀掉 sle
 check(await runWait('pidof sleep; echo gone=$?', /gone=1/m), 'pidof 找不到时退出码 1');
 
 // --- text ---------------------------------------------------------------
-check(await runWait('rev /tmp/bx/a/f.txt', /^eerht\s*$/m), 'rev');
+const revOk = await runWait('rev /tmp/bx/a/f.txt', /^eerht\s*$/m);
+if (!revOk) console.log('  rev screen:', JSON.stringify((await screen()).split('\n').slice(-5)));
+check(revOk, 'rev');
 check(await runWait('fold -w 3 /tmp/bx/a/f.txt', /^one\s*$/m), 'fold');
 check(await runWait('paste /tmp/bx/a/f.txt /tmp/bx/g.txt', /one\s+two/m), 'paste');
 check(await runWait('comm -12 /tmp/bx/a/f.txt /tmp/bx/g.txt', /^two\s*$/m), 'comm -12');

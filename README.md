@@ -30,6 +30,36 @@
 2. 发 `ESC c`（RIS，整屏+滚动缓冲+属性复位）
 3. 补一发 `ESC[3J ESC[2J ESC[H`，给不支持 RIS 的终端
 
+## 两种运行模式
+
+页面启动时自己检测环境，不需要两份代码：
+
+| | 完整模式 | 沙箱模式（TOY / 无 COOP-COEP） |
+|---|---|---|
+| `SharedArrayBuffer` | 有 | **没有** |
+| shell / 管道 / 编辑器 / JS 工具 | 全部可用 | 全部可用 |
+| C/wasm 程序 | 可用（wasi-sdk、emscripten） | 不可用（会给出说明，不是静默失败） |
+| 持久化 | IndexedDB + localStorage | 内存，刷新即丢 |
+| 落地页徽标 | 「完整模式」 | 「沙箱模式：无 SharedArrayBuffer」 |
+
+`caps` 命令随时告诉你当前页面是哪一种。
+
+### 提交给平台
+
+```bash
+npm run build          # 构建 + 打包 dist/fs.data
+npm run pack:toy       # 生成 dist-toy/ 和 toy.zip
+```
+
+`pack-toy` 会检查平台的硬性规则：
+
+- `index.html` 在 ZIP 根目录，且 ≤ 1 MB（现在 8 KB）
+- 只有白名单后缀（`.html/.js/.data/...`）—— 文件系统整棵树打成 `fs.data`（stored ZIP），所以没有无扩展名文件被过滤
+- 全部相对路径（`./fs.data`、`fs/boot/kernel.js`），能在 `/toy/<slug>/` 下工作
+- 总量 8.1 MB，远低于 50 MB
+
+`test/toy.mjs` 会用**普通静态服务器**（不带 COOP/COEP）把 `dist-toy` 挂在 `/toy/demo/` 下跑一遍，确保提交物真的能启动。
+
 ## 登录
 
 开机后的第一件事是登录，和真终端一样：
@@ -116,6 +146,20 @@ uid/gid 存进 `Task`，`/proc/<pid>/status` 读的就是它，`id`/`whoami` 也
   dash 的换行列数、`stty size`、vim 之类的全屏程序都跟着变
 - 每秒轮询一次，`mkdir`/`touch`/上传/持久化恢复出来的文件都会自动出现
 - `overlay` 内部的 `.deletedFiles.log` 会被隐藏
+
+## 落地页与 tour
+
+打开页面先看到一张说明卡（不是直接掉进终端）：一句话说清"用 JavaScript 写的 POSIX 系统、不是虚拟机"，列出 1 秒开机 / 7 MB / 真管道 / 能跑自己的 C 程序，点「进入终端」按钮（或按 Enter）开始。
+
+进去之后：
+
+```
+tour      # 自动演示：系统信息 → /proc → 管道 → top → 编辑器 → C 程序
+caps      # 当前页面能做/不能做什么
+help      # 全部命令，按用途分组
+```
+
+`?user=NAME` 或 `?skip=1` 会跳过落地页直接进终端（测试和自动化用）。
 
 ## 新增的命令（夜班批次）
 

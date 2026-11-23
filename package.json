@@ -14,7 +14,9 @@
     "test:all": "node scripts/test-all.mjs --jobs 2",
     "demo": "node test/demo.mjs",
     "audit": "node test/audit-shell.mjs",
-    "test:one": "node scripts/test-all.mjs"
+    "test:one": "node scripts/test-all.mjs",
+    "pack:toy": "node scripts/pack-toy.mjs",
+    "pack:fs": "node scripts/pack-fs.mjs"
   },
   "dependencies": {
     "browserfs-browsix-tmp": "^0.5.15",
