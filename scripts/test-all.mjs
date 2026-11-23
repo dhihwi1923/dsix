@@ -40,7 +40,7 @@ const fast = args.includes('--fast');
 const jobs = jobsValue ? Math.max(1, parseInt(jobsValue, 10) || 1) : 2;
 
 // the suites that catch most regressions, for a quick loop (~4 min)
-const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools']);
+const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'toy']);
 
 const selected = suites.filter(([name]) =>
   (only ? name === only : true) && (!fast || FAST.has(name)));

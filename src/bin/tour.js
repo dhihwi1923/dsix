@@ -43,7 +43,8 @@ var steps = [
 		} else {
 			note('沙箱模式下没有 SharedArrayBuffer，C/wasm 程序不可用；');
 			note('在完整站点里 `hello-w`（wasi-sdk 编译的 C）可以直接跑。');
-			step('hello', [], next);
+			note('这里换一个 JavaScript 程序：');
+			step('banner', ['BROWSIX'], next);
 		}
 	},
 	function (next) {

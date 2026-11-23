@@ -260,5 +260,12 @@ const packed = packFs(dist);
 if (packed)
   log('packed fs.data (' + packed.entries + ' entries, ' + (packed.size / 1024 / 1024).toFixed(1) + ' MB)');
 
+// the upload artifact (dist-toy/ + toy.zip) so a build is always ready to ship
+try {
+  execFileSync(process.execPath, [path.join(root, 'scripts/pack-toy.mjs')], { stdio: 'inherit' });
+} catch (e) {
+  log('pack-toy skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+}
+
 const total = execFileSync('du', ['-sh', dist]).toString().split('\t')[0].trim();
 log('done → dist/ (' + total + ')');
