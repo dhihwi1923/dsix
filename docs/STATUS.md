@@ -35,7 +35,9 @@ SharedArrayBuffer:   undefined
 | 落地页 | 一句话定位 + 1 秒开机 / 7 MB / 真管道 / 能跑自己的 C 程序 + 「进入终端」 |
 | `tour` 命令 | 自动演示：系统信息 → /proc → 管道 → top → 编辑器 → C 程序 |
 | `fork` 改进 | `waitpid(-1)`、`fork.kill()`、每次 fork 的索引、演示程序 |
-| 测试提速 | `npm test` = 快速子集并行 ≈ 5 分钟；`npm run test:all` = 全部 |
+| 测试提速 | `npm test` = 快速子集并行 ≈ **56 秒**；`npm run test:all` = 全部 |
+| 手机布局 | 窄屏默认关掉文件树、落地页单列、工具栏可横向滚动 |
+| 装载进度 | 状态栏显示镜像下载百分比 |
 | `test/toy.mjs` | 用普通静态服务器把 `dist-toy` 挂在 `/toy/demo/` 下回归 |
 
 ## 提交物
