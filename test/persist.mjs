@@ -6,7 +6,7 @@ const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 } })
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', e => { if (!isKnownNoise(e.message)) errors.push(e.message); });
-const base = process.argv[2] || 'http://127.0.0.1:8099/?user=browsix';
+const base = process.argv[2] || (process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix';
 
 const screen = () => page.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];

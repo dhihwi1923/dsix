@@ -3,7 +3,7 @@ const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 900, height: 700 } });
 p.on('pageerror', e => { if (!/value is out of bounds/.test(e.message)) console.log('[e]', e.message); });
 p.on('console', m => { const t = m.text(); if (/error|Error/.test(t)) console.log('[c]', t.slice(0, 160)); });
-await p.goto('http://127.0.0.1:8099/?user=browsix');
+await p.goto((process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 40000 });
 await p.waitForTimeout(2500);
 const screen = () => p.evaluate(() => {

@@ -4,7 +4,7 @@
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 import { isKnownNoise } from './noise.mjs';
 
-const url = process.argv[2] || 'http://127.0.0.1:8099/?user=browsix';
+const url = process.argv[2] || (process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix';
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
 const errors = [];

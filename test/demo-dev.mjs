@@ -1,7 +1,7 @@
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1080, height: 640 } });
-await p.goto('http://127.0.0.1:8099/?user=browsix');
+await p.goto((process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 const screen = () => p.evaluate(() => {
   const b = window.__term.buffer.active; const L = [];

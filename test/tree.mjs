@@ -4,7 +4,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1180, height: 720 } });
 const errors = [];
 page.on('pageerror', e => { if (!/value is out of bounds/.test(e.message)) errors.push(e.message); });
-await page.goto(process.argv[2] || 'http://127.0.0.1:8099/?user=browsix');
+await page.goto(process.argv[2] || (process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix');
 await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 
 const screen = () => page.evaluate(() => {

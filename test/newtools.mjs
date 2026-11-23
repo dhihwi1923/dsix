@@ -6,7 +6,7 @@ const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1000, height: 760 } });
 const errors = [];
 p.on('pageerror', e => { if (!isKnownNoise(e.message)) errors.push(e.message); });
-await p.goto('http://127.0.0.1:8099/?user=browsix');
+await p.goto((process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix');
 await p.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
 await p.waitForTimeout(2500);
 

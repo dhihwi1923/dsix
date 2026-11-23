@@ -8,10 +8,10 @@
     "build": "node scripts/build.mjs",
     "serve": "node scripts/serve.mjs 8099",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs 8099",
-    "test": "node scripts/test-all.mjs",
+    "test": "node scripts/test-all.mjs --fast --jobs 2",
     "cc": "node scripts/cc-wasm.mjs",
     "cc-js": "node scripts/cc-js.mjs",
-    "test:all": "node scripts/test-all.mjs",
+    "test:all": "node scripts/test-all.mjs --jobs 2",
     "demo": "node test/demo.mjs",
     "audit": "node test/audit-shell.mjs",
     "test:one": "node scripts/test-all.mjs"

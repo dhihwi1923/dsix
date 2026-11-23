@@ -2,7 +2,7 @@
 // Each case gets a fresh page: a hang in one case must not poison the rest.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 
-const URL = process.argv[2] || 'http://127.0.0.1:8099/?user=browsix';
+const URL = process.argv[2] || (process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix';
 const ONLY = process.argv[3] || '';
 
 const cases = [

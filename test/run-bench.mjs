@@ -3,7 +3,7 @@ const cmds = process.argv.slice(2);
 const browser = await chromium.launch();
 for (const cmd of cmds) {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
-  await page.goto('http://127.0.0.1:8099/?user=browsix');
+  await page.goto((process.env.BROWSIX_URL || (process.env.BROWSIX_URL || 'http://127.0.0.1:8099/')) + '?user=browsix');
   await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 40000 });
   await page.waitForTimeout(2200);
   await page.keyboard.type(cmd, { delay: 2 });

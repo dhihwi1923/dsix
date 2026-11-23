@@ -28,31 +28,74 @@ const suites = [
   ['audit-shell', 'sh 能力审计（27 项）'],
 ];
 
-const only = process.argv[2];
-let failed = 0;
+// usage: node scripts/test-all.mjs [SUITE] [--fast] [--jobs N]
+const args = process.argv.slice(2);
+const jobsArg = args.indexOf('--jobs');
+const jobsValue = jobsArg >= 0 ? args[jobsArg + 1] : null;
+const positional = args.filter((a, i) =>
+  !a.startsWith('-') && !(jobsArg >= 0 && i === jobsArg + 1));
+const only = positional[0];
+const fast = args.includes('--fast');
+const jobs = jobsValue ? Math.max(1, parseInt(jobsValue, 10) || 1) : 2;
 
-for (const [name, label] of suites) {
-  if (only && name !== only) continue;
-  process.stdout.write((name + ' ').padEnd(14) + label.padEnd(34));
-  const code = await new Promise((resolve) => {
-    const p = spawn(process.execPath, ['test/' + name + '.mjs'], { stdio: ['ignore', 'pipe', 'pipe'] });
+// the suites that catch most regressions, for a quick loop (~4 min)
+const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools']);
+
+const selected = suites.filter(([name]) =>
+  (only ? name === only : true) && (!fast || FAST.has(name)));
+
+if (!selected.length) {
+  console.error('no such suite: ' + only);
+  process.exit(2);
+}
+
+// One server per worker so suites can run in parallel without sharing a page.
+const ports = [];
+// 8099 is the dev server; start higher so a running one does not clash
+for (let i = 0; i < jobs; i++) ports.push(8110 + i);
+
+const servers = ports.map((port) => spawn(process.execPath,
+  ['scripts/serve.mjs', String(port)], { stdio: 'ignore' }));
+
+function runSuite(name, port) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, ['test/' + name + '.mjs'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, BROWSIX_URL: 'http://127.0.0.1:' + port + '/' },
+    });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     p.on('close', (c) => {
       const pass = (out.match(/^(PASS|OK*?)/gm) || []).length;
       const fail = (out.match(/^(FAIL|HANG)/gm) || []).length;
-      resolve({ c, pass, fail, out });
+      resolve({ c, pass, fail, out, name });
     });
   });
-  if (code.c === 0) {
-    console.log('ok   ' + code.pass + ' 项');
-  } else {
-    failed++;
-    console.log('FAIL ' + code.fail + ' 项失败');
-    console.log(code.out.split('\n').filter(l => /^(FAIL|HANG)/.test(l)).slice(0, 6).join('\n'));
+}
+
+let failed = 0;
+const queue = selected.slice();
+async function worker(port) {
+  for (;;) {
+    const item = queue.shift();
+    if (!item) return;
+    const [name, label] = item;
+    const t0 = Date.now();
+    const r = await runSuite(name, port);
+    const secs = ((Date.now() - t0) / 1000).toFixed(0) + 's';
+    if (r.c === 0) {
+      console.log((name + ' ').padEnd(14) + label.padEnd(34) + 'ok   ' + r.pass + ' 项  ' + secs);
+    } else {
+      failed++;
+      console.log((name + ' ').padEnd(14) + label.padEnd(34) + 'FAIL ' + r.fail + ' 项失败  ' + secs);
+      console.log(r.out.split('\n').filter(l => /^(FAIL|HANG)/.test(l)).slice(0, 6).join('\n'));
+    }
   }
 }
+
+await Promise.all(ports.map((p) => worker(p)));
+for (const s of servers) s.kill();
 
 console.log(failed === 0 ? '\n全部通过' : `\n${failed} 个套件失败`);
 process.exit(failed === 0 ? 0 : 1);
