@@ -45,6 +45,67 @@ function dosTime(d) {
 	return { time, date };
 }
 
+export function zipDirectory(dir) {
+	const entries = [];
+	walk(dir, '', entries);
+	const locals = [];
+	const central = [];
+	let offset = 0;
+	for (const e of entries) {
+		const nameBuf = Buffer.from(e.name, 'utf8');
+		const data = e.dir ? Buffer.alloc(0) : e.data;
+		const crc = e.dir ? 0 : crc32(data);
+		const { time, date } = dosTime(e.mtime || new Date());
+		const local = Buffer.alloc(30 + nameBuf.length);
+		local.writeUInt32LE(0x04034b50, 0);
+		local.writeUInt16LE(20, 4);
+		local.writeUInt16LE(0, 6);
+		local.writeUInt16LE(0, 8);
+		local.writeUInt16LE(time, 10);
+		local.writeUInt16LE(date, 12);
+		local.writeUInt32LE(crc, 14);
+		local.writeUInt32LE(data.length, 18);
+		local.writeUInt32LE(data.length, 22);
+		local.writeUInt16LE(nameBuf.length, 26);
+		local.writeUInt16LE(0, 28);
+		nameBuf.copy(local, 30);
+		locals.push(local, data);
+
+		const cen = Buffer.alloc(46 + nameBuf.length);
+		cen.writeUInt32LE(0x02014b50, 0);
+		cen.writeUInt16LE(20, 4);
+		cen.writeUInt16LE(20, 6);
+		cen.writeUInt16LE(0, 8);
+		cen.writeUInt16LE(0, 10);
+		cen.writeUInt16LE(time, 12);
+		cen.writeUInt16LE(date, 14);
+		cen.writeUInt32LE(crc, 16);
+		cen.writeUInt32LE(data.length, 20);
+		cen.writeUInt32LE(data.length, 24);
+		cen.writeUInt16LE(nameBuf.length, 28);
+		cen.writeUInt16LE(0, 30);
+		cen.writeUInt16LE(0, 32);
+		cen.writeUInt16LE(0, 34);
+		cen.writeUInt16LE(0, 36);
+		cen.writeUInt32LE(0, 38);
+		cen.writeUInt32LE(offset, 42);
+		nameBuf.copy(cen, 46);
+		central.push(cen);
+		offset += local.length + data.length;
+	}
+	const centralBuf = Buffer.concat(central);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06054b50, 0);
+	eocd.writeUInt16LE(0, 4);
+	eocd.writeUInt16LE(0, 6);
+	eocd.writeUInt16LE(entries.length, 8);
+	eocd.writeUInt16LE(entries.length, 10);
+	eocd.writeUInt32LE(centralBuf.length, 12);
+	eocd.writeUInt32LE(offset, 16);
+	eocd.writeUInt16LE(0, 20);
+	return Buffer.concat([...locals, centralBuf, eocd]);
+}
+
 export function packFs(distDir) {
 	const fsRoot = path.join(distDir, 'fs');
 	if (!fs.existsSync(fsRoot)) return null;

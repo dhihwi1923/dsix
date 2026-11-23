@@ -3535,7 +3535,18 @@ export class Task implements ITask {
 
 			if (this.files[2]) {
 				console.log(err);
-				let msg = new Buffer('Error while executing ' + this.pendingExePath + ': ' + err.message + '\n', 'utf8');
+				// the wasm hosts throw this when the page is not
+				// cross-origin isolated; a bare "Error while executing"
+				// would hide the actual reason
+				let text = err && err.message && /SharedArrayBuffer/.test(err.message)
+					? this.pendingExePath + ': needs SharedArrayBuffer (the page must be ' +
+					  'cross-origin isolated: COOP/COEP). JavaScript tools still work.\n'
+					: 'Error while executing ' + this.pendingExePath + ': ' + err.message + '\n';
+				// build the buffer by hand: the bundled Buffer's
+				// (string, encoding) constructor is a stub here
+				let msg = new Buffer(text.length);
+				for (let i = 0; i < text.length; i++)
+					msg.writeUInt8(text.charCodeAt(i) & 0xff, i);
 				this.files[2].write(msg, -1, () => {
 					// setTimeout on purpose
 					setTimeout(() => {

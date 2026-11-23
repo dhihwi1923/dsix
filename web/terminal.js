@@ -56,6 +56,47 @@
 
   wireUploads();
 
+  // what this page can actually do (TOY runs us without COOP/COEP)
+  const caps = {
+    sab: typeof SharedArrayBuffer !== 'undefined',
+    isolated: (() => { try { return self.crossOriginIsolated === true; } catch (e) { return false; } })(),
+    storage: (() => { try { localStorage.setItem('browsix.probe', '1'); localStorage.removeItem('browsix.probe'); return true; } catch (e) { return false; } })(),
+    sw: (() => { try { return 'serviceWorker' in navigator; } catch (e) { return false; } })(),
+  };
+  window.__browsixCaps = caps;
+
+  // landing page: shown unless the URL asks to skip it (tests use ?user=)
+  (function wireLanding() {
+    const landing = document.getElementById('landing');
+    if (!landing) return;
+    const params = new URLSearchParams(location.search);
+    const skip = params.has('user') || params.get('skip') === '1' || location.hash === '#terminal';
+    const capsLine = document.getElementById('landing-caps');
+    if (capsLine) {
+      if (!caps.sab) {
+        capsLine.className = 'caps warn';
+        capsLine.textContent = '沙箱模式：没有 SharedArrayBuffer，C/wasm 程序不可用；JavaScript 工具与 shell 正常。';
+      } else {
+        capsLine.textContent = '完整模式：SharedArrayBuffer 可用。';
+      }
+    }
+    const enter = document.getElementById('enter');
+    function go() {
+      landing.classList.add('hide');
+      setTimeout(() => { landing.style.display = 'none'; }, 260);
+      try { term.focus(); } catch (e) {}
+      if (params.get('skip') === '1') return;
+    }
+    if (skip) { landing.style.display = 'none'; return; }
+    if (enter) enter.addEventListener('click', go);
+    document.addEventListener('keydown', function (e) {
+      if (landing.style.display !== 'none' && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        go();
+      }
+    });
+  })();
+
   function boot() {
     setStatus('', '正在装载文件系统…');
     // One packed image (./fs.data) instead of ~150 XHRs: the upload has no
@@ -72,6 +113,12 @@
       }
       kernel = k;
       window.kernel = k;
+      k.caps = caps;
+      if (!caps.sab) {
+        term.write('\r\n\x1b[33m[沙箱模式]\x1b[0m 本页没有 SharedArrayBuffer（缺少 COOP/COEP 头）：\r\n' +
+          '  JavaScript 程序、shell、管道、编辑器都可用；\r\n' +
+          '  用 C/wasm 编译的程序需要「完整体验」站点。\r\n');
+      }
       setStatus('', '正在恢复上次的文件…');
       // replay the snapshot before the shell starts, so `ls` already shows it
       k.restorePersist(function () {

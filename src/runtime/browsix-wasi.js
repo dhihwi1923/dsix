@@ -19,6 +19,13 @@
 	// extra space the C program never sees: syscall wait word + scratch
 	var RESERVE = 65536;
 
+	if (typeof SharedArrayBuffer === 'undefined') {
+		var msg = 'this C program is compiled to WebAssembly and needs ' +
+			'SharedArrayBuffer (COOP/COEP). JavaScript tools work without it.\n';
+		try { global.postMessage({ id: 0, name: 'print', args: [msg] }); } catch (e) {}
+		if (global.console) global.console.error(msg);
+		throw new Error('SharedArrayBuffer unavailable');
+	}
 	var sab = new SharedArrayBuffer(HEAP_SIZE + RESERVE);
 	var heap8 = new Uint8Array(sab);
 	var heap32 = new Int32Array(sab);

@@ -61,6 +61,8 @@ var SECTIONS = [
 		['date cal banner', 'dates and decoration'],
 		['seq expr printf factor ipcalc', 'numbers'],
 		['which wget curl', 'lookup and download'],
+		['tour', 'guided walk through the system'],
+		['caps', 'what this page can and cannot do'],
 		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
 	]],
 	['keyboard', [

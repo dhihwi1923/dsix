@@ -13,6 +13,18 @@
 	var STAGE = 65536;
 	var DATA = 64;              // staging area, after the wait word
 
+	// The synchronous syscall channel needs shared memory, which browsers
+	// only expose to cross-origin isolated pages (COOP/COEP).  Say so
+	// instead of dying with a bare "SharedArrayBuffer is not defined".
+	if (typeof SharedArrayBuffer === 'undefined') {
+		var msg = 'this program is compiled to WebAssembly and needs ' +
+			'SharedArrayBuffer, which requires the page to be cross-origin ' +
+			'isolated (COOP/COEP headers).\n' +
+			'In the sandboxed build, JavaScript programs still work.\n';
+		try { global.postMessage({ id: 0, name: 'print', args: [msg] }); } catch (e) {}
+		if (global.console) global.console.error(msg);
+		throw new Error('SharedArrayBuffer unavailable');
+	}
 	var sab = new SharedArrayBuffer(STAGE);
 	var s8 = new Uint8Array(sab);
 	var s32 = new Int32Array(sab);
