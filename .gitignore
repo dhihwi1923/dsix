@@ -4,3 +4,4 @@ dist/
 test/*.png
 upstream/
 toolchain/
+.scratch/shots/
