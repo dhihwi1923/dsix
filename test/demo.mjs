@@ -9,7 +9,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 async function wait(re,t=20000){const s=Date.now();while(Date.now()-s<t){if(re.test(await screen()))return true;await page.waitForTimeout(120);}return false;}
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 for (const c of ['help', 'uname -a', 'cd /usr/bin', 'pwd', 'ls | head -8', 'ps-not-there || echo "exit codes work: $?"', 'head -3 /etc/passwd', 'echo piped | cat | cat']) {
   await page.keyboard.type(c, {delay:5});
   await page.keyboard.press('Enter');

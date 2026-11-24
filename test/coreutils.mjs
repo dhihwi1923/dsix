@@ -45,10 +45,10 @@ async function check(label, cmd, verify) {
     console.log(await screen());
     failures++;
   }
-  await waitFor(/^#\s?$/m, 15000);
+  await waitFor(/^[#$]\s?$/m, 15000);
 }
 
-await waitFor(/^#\s?$/m, 20000);
+await waitFor(/^[#$]\s?$/m, 20000);
 
 // head: -n N and the -N shorthand both stop at the limit
 await check('head -n 2 /etc/passwd prints exactly two lines',
@@ -56,7 +56,7 @@ await check('head -n 2 /etc/passwd prints exactly two lines',
   async () => {
     const s = await screen();
     return /root:x:0:0/.test(s) && /browsix:x:1000/.test(s) &&
-      !/^# head -n 2[\s\S]*root:x[\s\S]*browsix:x[\s\S]*root:x/m.test(s);
+      !/^[#$] head -n 2[\s\S]*root:x[\s\S]*browsix:x[\s\S]*root:x/m.test(s);
   });
 
 await check('head -1 works without -n',
@@ -67,7 +67,7 @@ await check('head -1 works without -n',
 await check('yes | head -3 terminates with three lines',
   'yes | head -3',
   async () => {
-    const ok = await waitFor(/^#\s?$/m, 15000);
+    const ok = await waitFor(/^[#$]\s?$/m, 15000);
     const s = await screen();
     const ys = (s.match(/^y$/gm) || []).length;
     return ok && ys === 3;

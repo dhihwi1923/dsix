@@ -32,7 +32,7 @@ const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if
 async function boot() {
   await page.goto(base);
   await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
-  await wait(/^#\s?$/m, 20000);
+  await wait(/^[#$]\s?$/m, 20000);
 }
 
 await boot();

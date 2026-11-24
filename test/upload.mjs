@@ -30,7 +30,7 @@ const toast = () => page.evaluate(() => document.getElementById('tree-toast').te
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await page.waitForTimeout(1000);
 
 async function dropOn(selector, name, text) {

@@ -11,7 +11,7 @@ const screen = () => p.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re,t=12000) => { const s=Date.now(); while(Date.now()-s<t){ if(re.test(await screen())) return true; await p.waitForTimeout(120);} return false; };
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 const type = async (s, ms=1200) => { await p.keyboard.type(s, {delay:5}); await p.keyboard.press('Enter'); await p.waitForTimeout(ms); };
 
 await type('sleep 300 &');

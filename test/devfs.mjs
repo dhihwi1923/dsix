@@ -14,7 +14,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re, t = 12000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
-const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+const promptCount = async () => (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 async function settle(ms = 1500) { await page.waitForTimeout(ms); }
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
@@ -31,9 +31,9 @@ async function cleanRun(cmd, ms = 1600) {
   await page.keyboard.press('Enter');
   await settle(ms);
   const lines = (await screen()).split('\n');
-  return lines.slice(1).filter(l => !/^#\s?$/.test(l)).join('\n');
+  return lines.slice(1).filter(l => !/^[#$]\s?$/.test(l)).join('\n');
 }
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 let out = await cleanRun('ls /dev');
 check(/null/.test(out) && /tty/.test(out) && /zero/.test(out), 'ls /dev 列出设备节点');

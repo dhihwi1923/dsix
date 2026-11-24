@@ -29,7 +29,7 @@ async function run(cmd, t = 25000) {
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await page.waitForTimeout(800);
 
 await run('cat /proc/version');

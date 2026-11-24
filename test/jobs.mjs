@@ -56,7 +56,7 @@ async function jobTable() {
   return out;
 }
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 // ---- 1. background job
 check(await run('sleep 60 &'), '启动后台任务后回到提示符');

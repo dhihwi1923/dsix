@@ -27,7 +27,7 @@ async function waitPrompt(t = 15000) {
   while (Date.now() - s < t) {
     const lines = (await screen()).split('\n');
     const last = lines[lines.length - 1] || '';
-    if (/^#\s*$/.test(last) || /#\s*$/.test(last)) return true;
+    if (/^[#$]\s*$/.test(last) || /[#$]\s*$/.test(last)) return true;
     await p.waitForTimeout(80);
   }
   return false;

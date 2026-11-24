@@ -15,7 +15,7 @@ const screen = () => p.evaluate(() => {
   return L.join('\n');
 });
 async function wait(re,t=12000){const s=Date.now();while(Date.now()-s<t){if(re.test(await screen()))return true;await p.waitForTimeout(100);}return false;}
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await p.keyboard.type('echo before-crash', {delay:3}); await p.keyboard.press('Enter');
 await wait(/before-crash/, 8000);
 
@@ -26,7 +26,7 @@ await p.evaluate(() => {
   window.__restoreGetpid = orig;
 });
 await p.keyboard.type('echo triggering-syscall', {delay:3}); await p.keyboard.press('Enter');
-await wait(/^#\s?$/m, 12000);
+await wait(/^[#$]\s?$/m, 12000);
 await p.waitForTimeout(500);
 await p.evaluate(() => { window.kernel.syscalls.getpid = window.__restoreGetpid; });
 

@@ -16,7 +16,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re, t = 15000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
-const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+const promptCount = async () => (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 async function settle(t = 15000) {
   const before = await promptCount();
   const s = Date.now();
@@ -26,7 +26,7 @@ async function settle(t = 15000) {
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 // Each case: run `a` and `b`, then cmp in-system.  diff prints nothing when
 // the files are identical.

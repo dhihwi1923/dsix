@@ -20,7 +20,7 @@ const wait = async (re, t = 12000) => {
   return false;
 };
 const line = () => page.evaluate(() => window.kernel.editor.getLine());
-const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+const promptCount = async () => (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
@@ -36,7 +36,7 @@ async function settle() {
 
 await page.goto(URL);
 await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 30000 });
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 // 1. cursor movement + insertion in the middle
 await page.keyboard.type('echo ac', { delay: 30 });

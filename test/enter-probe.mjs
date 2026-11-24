@@ -11,7 +11,7 @@ const screen = () => p.evaluate(() => {
 });
 const tasks = () => p.evaluate(() => Object.keys(window.kernel.tasks).map(id => (+id)+':'+window.kernel.tasks[id].state).join(' '));
 const wait = async (re,t=10000) => { const s=Date.now(); while(Date.now()-s<t){ if(re.test(await screen())) return true; await p.waitForTimeout(120);} return false; };
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 // 连续空回车
 for (let i = 0; i < 3; i++) { await p.keyboard.press('Enter'); await p.waitForTimeout(500); }
 console.log('空回车后 tasks:', await tasks(), '| 屏幕尾:', JSON.stringify((await screen()).split('\n').filter(l=>l.trim()).slice(-3)));

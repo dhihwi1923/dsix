@@ -51,7 +51,7 @@ check(await wait(/browsix login:/, 20000), '子路径下能启动到登录提示
 check(await p.evaluate(() => typeof SharedArrayBuffer === 'undefined'), '没有 COOP/COEP 时确实没有 SharedArrayBuffer');
 
 await p.keyboard.type('browsix', { delay: 40 }); await p.keyboard.press('Enter');
-check(await wait(/# $/m, 15000), '沙箱里能进 shell');
+check(await wait(/^\$ $/m, 15000), '沙箱里能进 shell');
 
 await p.keyboard.type('echo hi | wc -l', { delay: 10 }); await p.keyboard.press('Enter');
 const piped = await wait(/^\s*1\s*$/m, 12000);

@@ -16,7 +16,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re, t = 15000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
-const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+const promptCount = async () => (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 async function settle() {
   const before = await promptCount();
   const s = Date.now();
@@ -33,7 +33,7 @@ async function run(cmd, expect) {
   return ok;
 }
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 check(await run('hello-c', /^hello, world$/m), 'C hello 打印到 stdout');
 check(await run('hello-c browsix', /^hello, browsix$/m), 'C argc/argv 正确');
@@ -50,7 +50,7 @@ check(await run('hello-w | wc -w', /^\s*2$/m), 'wasm 程序的输出能进管道
 
 await run('ps');
 check(!/zombie/m.test(await screen()), 'C 进程退出后被回收（无僵尸）');
-await wait(/^# $/m, 12000);   // let ps finish before typing again
+await wait(/^[#$] $/m, 12000);   // let ps finish before typing again
 await page.keyboard.type('echo cprog-ok', { delay: 3 });
 await page.keyboard.press('Enter');
 const alive = await wait(/cprog-ok\s*$/m, 12000);

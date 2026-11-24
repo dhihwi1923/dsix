@@ -10,7 +10,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 async function wait(re, t = 20000) { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(120); } return false; }
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 const cmds = [
   'clear',
   'ls -l /usr/bin/hello-c /usr/bin/cat-c',

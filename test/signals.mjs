@@ -18,18 +18,18 @@ const wait = async (re,t=15000) => { const s=Date.now(); while(Date.now()-s<t){ 
 let fails = 0;
 const check = (ok, label) => { console.log((ok?'PASS ':'FAIL ')+label); if(!ok) fails++; };
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 // 1. ^C interrupts `read`
 await p.keyboard.type('read x', {delay:3}); await p.keyboard.press('Enter');
 await p.waitForTimeout(800);
 await p.keyboard.press('Control+c');
-const back = await wait(/^#\s?$/m, 8000);
+const back = await wait(/^[#$]\s?$/m, 8000);
 check(back, '^C 打断 read 内建并回到提示符');
 
 // 2. trap handler runs on ^C
 await p.keyboard.type("trap 'echo caught-int' INT", {delay:3}); await p.keyboard.press('Enter');
-await wait(/^#\s?$/m, 8000);
+await wait(/^[#$]\s?$/m, 8000);
 await p.keyboard.type('read y', {delay:3}); await p.keyboard.press('Enter');
 await p.waitForTimeout(800);
 await p.keyboard.press('Control+c');
@@ -38,7 +38,7 @@ await p.keyboard.press('Control+c');
 // handlers never run.  Recorded as KNOWN in docs/PLAN-SH.md (K14).
 const trapped = await wait(/^\s*caught-int\s*$/m, 4000);
 console.log((trapped ? 'PASS ' : 'KNOWN ') + 'trap INT 处理器（预编译 dash 的 sigaction 是桩，暂不可用）');
-check(await wait(/^#\s?$/m, 8000), '^C 之后 shell 仍可用');
+check(await wait(/^[#$]\s?$/m, 8000), '^C 之后 shell 仍可用');
 
 // 3. the shell is not killed by ^C
 await p.keyboard.type('echo alive-after-signals', {delay:3}); await p.keyboard.press('Enter');

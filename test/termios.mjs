@@ -18,7 +18,7 @@ const check = (ok, label) => { console.log((ok?'PASS ':'FAIL ')+label); if(!ok) 
 // Count prompts so we can tell "the command finished" from "a prompt
 // was already on screen".
 async function promptCount() {
-  return (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+  return (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 }
 async function run(cmd, expect) {
   const before = await promptCount();
@@ -36,7 +36,7 @@ const state = () => p.evaluate(() => ({
   echo: window.kernel.tty.echo, icanon: window.kernel.tty.icanon, isig: window.kernel.tty.isig,
 }));
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 check(await run('cat /proc/tty/size', /^\d+ \d+$/m), '/proc/tty/size 可读');
 check(await run('stty size', /^\d+ \d+$/m), 'stty size 输出窗口大小');

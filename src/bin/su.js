@@ -139,6 +139,8 @@ function start(info) {
 	env.SHELL = '/bin/sh';
 	env.BROWSIX_UID = info.uid;
 	env.BROWSIX_GID = info.gid;
+	// getuid() inside the browser is the host's, so spell out the prompt
+	if (command === null) env.PS1 = (String(info.uid) === '0') ? '# ' : '$ ';
 	var shellArgs = command === null ? ['-i'] : ['-c', command];
 	var child = child_process.spawn('/bin/sh', shellArgs, { stdio: [0, 1, 2], env: env });
 	child.on('error', function (e) { fail(String(e)); });

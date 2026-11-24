@@ -41,7 +41,7 @@ async function waitFor(re, timeout = 20000) {
 // translateToString(true) strips trailing spaces, so the prompt is
 // the line "#" on its own
 async function prompt() {
-  return waitFor(/^#\s?$/m, 20000);
+  return waitFor(/^[#$]\s?$/m, 20000);
 }
 
 // discover the ground truth from the filesystem itself
@@ -49,7 +49,7 @@ await prompt();
 await page.keyboard.type('wc -c /usr/bin/node', { delay: 5 });
 await page.keyboard.press('Enter');
 await prompt();
-const m = (await screen()).match(/\n\s*(\d{4,})\s*\n#/);
+const m = (await screen()).match(/\n\s*(\d{4,})\s*\n[#$]/);
 if (!m) {
   console.log('FAIL could not read the file size');
   console.log(await screen());
@@ -71,9 +71,9 @@ async function checkCmd(cmd, expectation, label) {
   await prompt();
 }
 
-await checkCmd('cat /usr/bin/node | wc -c', new RegExp('\\n\\s*' + size + '\\s*\\n#'), 'one-hop pipe preserves ' + size + ' bytes');
-await checkCmd('cat /usr/bin/node | cat | wc -c', new RegExp('\\n\\s*' + size + '\\s*\\n#'), 'two-hop pipe preserves ' + size + ' bytes');
-await checkCmd('wc -c < /usr/bin/node', new RegExp('\\n\\s*' + size + '\\s*\\n#'), 'input redirection preserves bytes');
+await checkCmd('cat /usr/bin/node | wc -c', new RegExp('\\n\\s*' + size + '\\s*\\n[#$]'), 'one-hop pipe preserves ' + size + ' bytes');
+await checkCmd('cat /usr/bin/node | cat | wc -c', new RegExp('\\n\\s*' + size + '\\s*\\n[#$]'), 'two-hop pipe preserves ' + size + ' bytes');
+await checkCmd('wc -c < /usr/bin/node', new RegExp('\\n\\s*' + size + '\\s*\\n[#$]'), 'input redirection preserves bytes');
 
 console.log(failures === 0 && errors.length === 0 ? '\nALL PASS' : `\n${failures} failure(s), ${errors.length} page error(s)`);
 if (errors.length) console.log(errors.slice(0, 3).join('\n'));

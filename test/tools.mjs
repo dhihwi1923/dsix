@@ -15,7 +15,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re, t = 15000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
-const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+const promptCount = async () => (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 async function settle() {
   const before = await promptCount();
   const s = Date.now();
@@ -32,7 +32,7 @@ async function run(cmd, expect) {
   return ok;
 }
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 check(await run('ps', /PID\s+PPID\s+PGID\s+STAT/), 'ps 输出表头（含进程组）');
 // `/proc/ps` is generated on read and occasionally comes back empty

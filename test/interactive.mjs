@@ -59,7 +59,7 @@ const check = (ok, label) => {
 };
 
 // 1. the shell comes up and prints a prompt
-check(await waitFor(/^#\s?$/m, 20000), 'shell prompt appears');
+check(await waitFor(/^[#$]\s?$/m, 20000), 'shell prompt appears');
 
 // 1b. a bare Enter must not end the session (a zero-length read used
 // to look like EOF and closed the shell)
@@ -70,7 +70,7 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(500);
 check(await page.evaluate(() => Object.keys(window.kernel.tasks).length) === beforeEnter,
       '空回车不会让 shell 退出');
-check((await screen()).split('\n').filter((l) => /^#\s?$/.test(l)).length >= beforeEnter,
+check((await screen()).split('\n').filter((l) => /^[#$]\s?$/.test(l)).length >= beforeEnter,
       '空回车只是重新出提示符');
 
 // ... and the prompts must not pile up on one line when we then type
@@ -82,8 +82,8 @@ await page.keyboard.type('echo after-empty-lines', { delay: 8 });
 await page.waitForTimeout(400);
 const scrNow = await screen();
 // [ \t]* (not \s*) so the pattern cannot span prompt lines
-const piled = /^#(?:[ \t]*#){2,}/m.test(scrNow);
-if (piled) console.log('  screen:', JSON.stringify(scrNow.split('\n').filter(l => /^#/.test(l))));
+const piled = /^[#$](?:[ \t]*#){2,}/m.test(scrNow);
+if (piled) console.log('  screen:', JSON.stringify(scrNow.split('\n').filter(l => /^[#$]/.test(l))));
 check(!piled, '空回车之后提示符不会堆在同一行');
 await page.keyboard.press('Control+u');
 await page.waitForTimeout(300);
@@ -115,7 +115,7 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(600);
 await page.keyboard.press('Control+c');
 await page.waitForTimeout(1200);
-check(await waitFor(/^#\s?$/m, 8000), 'Ctrl-C returns to the prompt');
+check(await waitFor(/^[#$]\s?$/m, 8000), 'Ctrl-C returns to the prompt');
 
 // 8. the shell survives all of that
 failures += (await run('echo still-here', /^still-here$/m)) ? 0 : 1;

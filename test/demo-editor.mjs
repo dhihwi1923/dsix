@@ -12,9 +12,9 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re, t = 12000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(120); } return false; };
-const settle = async () => { const before = (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length; const s = Date.now(); while (Date.now() - s < 12000) { if ((await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length > before) return; await page.waitForTimeout(120); } };
+const settle = async () => { const before = (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length; const s = Date.now(); while (Date.now() - s < 12000) { if ((await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length > before) return; await page.waitForTimeout(120); } };
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await page.keyboard.type('clear', { delay: 5 }); await page.keyboard.press('Enter'); await settle();
 await page.keyboard.type('uname -a', { delay: 8 }); await page.keyboard.press('Enter'); await settle();
 await page.keyboard.type('cat /etc/hos', { delay: 25 });

@@ -40,7 +40,7 @@ await waitPrompts(3);
 
 await line('browsix');
 check(await wait(/Welcome to Browsix Reborn!/, 8000), '无密码的 browsix 直接登录并显示 motd');
-check(await wait(/# $/m, 8000), '登录后出现 shell 提示符');
+check(await wait(/^\$ $/m, 8000), '登录后出现 shell 提示符（普通用户是 $）');
 check(!/Password:/.test(await screen()), '无密码时没有要求输入口令');
 
 await line('id');
@@ -70,7 +70,7 @@ await page.waitForTimeout(500);
 await line('browsix');
 await page.waitForTimeout(1500);
 await line('letmein');
-const inShell = await wait(/#\s*$/m, 10000);
+const inShell = await wait(/[#$]\s*$/m, 10000);
 if (!inShell) console.log('  screen:', JSON.stringify((await screen()).split('\n').slice(-6)));
 check(inShell, '正确口令后进入 shell');
 

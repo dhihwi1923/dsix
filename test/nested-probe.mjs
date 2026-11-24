@@ -19,7 +19,7 @@ const dump = () => p.evaluate(() => ({
   ttyPgrp: window.kernel.tty.pgrp, fg: window.kernel.ttyFgPid, shell: window.kernel.ttyShellPid,
 }));
 const wait = async (re,t=10000) => { const s=Date.now(); while(Date.now()-s<t){ if(re.test(await screen())) return true; await p.waitForTimeout(120);} return false; };
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 const type = async (c, ms=1500) => { await p.keyboard.type(c,{delay:5}); await p.keyboard.press('Enter'); await p.waitForTimeout(ms); };
 await type('sh', 2000);
 console.log('after sh:', JSON.stringify(await dump()));

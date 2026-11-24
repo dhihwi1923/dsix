@@ -15,9 +15,9 @@ const screen = () => p.evaluate(() => {
 });
 async function wait(re,t=12000){const s=Date.now();while(Date.now()-s<t){if(re.test(await screen()))return true;await p.waitForTimeout(120);}return false;}
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await p.keyboard.type('readonly RO=1', {delay:3}); await p.keyboard.press('Enter');
-await wait(/^#\s?$/m, 8000);
+await wait(/^[#$]\s?$/m, 8000);
 await p.keyboard.type('RO=2', {delay:3}); await p.keyboard.press('Enter');
 await p.waitForTimeout(1500);
 console.log('wedge 前 shell 状态:', await p.evaluate(() => window.kernel.ttyShellPid));
@@ -28,7 +28,7 @@ await p.keyboard.press('Enter');
 
 // the session may come back through login (new login + autologin) rather
 // than the front-end's own restart, so accept a fresh prompt as recovery
-const recovered = await wait(/^#\s?$/m, 20000);
+const recovered = await wait(/^[#$]\s?$/m, 20000);
 console.log((recovered ? 'PASS ' : 'FAIL ') + '看门狗回收焊死进程后会话自动恢复');
 const s = await screen();
 console.log((/正在重启会话|已恢复/.test(s) ? 'PASS ' : 'WARN ') + '有恢复提示');

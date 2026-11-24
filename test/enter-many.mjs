@@ -10,7 +10,7 @@ const screen = () => p.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re,t=10000) => { const s=Date.now(); while(Date.now()-s<t){ if(re.test(await screen())) return true; await p.waitForTimeout(120);} return false; };
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 // 连续 6 次空回车
 for (let i = 0; i < 6; i++) { await p.keyboard.press('Enter'); await p.waitForTimeout(350); }
 console.log('--- 6 次回车后 ---');

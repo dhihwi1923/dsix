@@ -24,7 +24,7 @@ const clickRow = (needle) => page.evaluate((n) => {
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await page.waitForTimeout(1200);
 
 check(await page.evaluate(() => document.getElementById('tree').classList.contains('open')), '文件树默认展开');

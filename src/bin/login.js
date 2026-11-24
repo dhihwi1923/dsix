@@ -117,6 +117,9 @@ function startShell(info, user) {
 	env.SHELL = info.shell;
 	env.BROWSIX_UID = info.uid;
 	env.BROWSIX_GID = info.gid;
+	// the shell's own getuid() is the browser's (always 0), so the prompt
+	// has to say who we are explicitly
+	env.PS1 = (String(info.uid) === '0') ? '# ' : '$ ';
 
 	var child = child_process.spawn(info.shell, ['-i'], { stdio: [0, 1, 2], env: env });
 	child.on('error', function (e) {

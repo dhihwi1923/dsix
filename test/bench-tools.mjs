@@ -23,7 +23,7 @@ for (const [label, js, c] of cases) {
     for (let i = 0; i < 200; i++) {
       await page.waitForTimeout(100);
       const m = (await screen()).match(/real (\d+m[\d.]+s)/g);
-      if (m && m.length && /#\s*$/.test((await screen()).trimEnd())) { best = m[m.length - 1]; break; }
+      if (m && m.length && /[#$]\s*$/.test((await screen()).trimEnd())) { best = m[m.length - 1]; break; }
     }
     return best;
   }

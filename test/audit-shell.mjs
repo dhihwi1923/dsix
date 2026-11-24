@@ -58,13 +58,13 @@ for (const [name, lines] of cases) {
     return false;
   };
 
-  if (!await wait(/^#\s?$/m, 20000)) { problems.push(name + ': no prompt'); hang++; await page.close(); continue; }
+  if (!await wait(/^[#$]\s?$/m, 20000)) { problems.push(name + ': no prompt'); hang++; await page.close(); continue; }
   for (const l of lines) {
     await page.keyboard.type(l, { delay: 2 });
     await page.keyboard.press('Enter');
     await page.waitForTimeout(110);
   }
-  let finished = await wait(/^#\s?$/m, 9000);
+  let finished = await wait(/^[#$]\s?$/m, 9000);
   let recovered = false;
   if (!finished) {
     // A wedged runtime is reaped by the kernel watchdog, but only
@@ -72,7 +72,7 @@ for (const [name, lines] of cases) {
     // user would.
     await page.keyboard.type('echo watchdog-probe', { delay: 3 });
     await page.keyboard.press('Enter');
-    finished = await wait(/^#\s?$/m, 15000);
+    finished = await wait(/^[#$]\s?$/m, 15000);
     recovered = finished;
   }
   const raw = await screen();

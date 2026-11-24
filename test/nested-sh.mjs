@@ -28,7 +28,7 @@ async function type(cmd, ms = 1200) {
   await page.waitForTimeout(ms);
 }
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 // 1. `sh` starts a nested shell
 await type('sh', 2500);
@@ -58,7 +58,7 @@ check(await wait(/^\/$/m, 6000), '嵌套 shell 的内建可用');
 
 // 3. leave it and the outer shell still works
 await type('exit', 1800);
-check(await wait(/^#\s?$/m, 8000), '退出嵌套 shell 后回到外层提示符');
+check(await wait(/^[#$]\s?$/m, 8000), '退出嵌套 shell 后回到外层提示符');
 const after = (await tasks()).filter(t => t.exe === '/bin/sh');
 check(after.length === 1, '嵌套 shell 已回收');
 await type('echo outer-ok', 1500);

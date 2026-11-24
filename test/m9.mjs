@@ -19,7 +19,7 @@ const screen = () => page.evaluate(() => {
   return L.join('\n');
 });
 const wait = async (re, t = 15000) => { const s = Date.now(); while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); } return false; };
-const promptCount = async () => (await screen()).split('\n').filter(l => /^#\s?$/.test(l)).length;
+const promptCount = async () => (await screen()).split('\n').filter(l => /^[#$]\s?$/.test(l)).length;
 async function settle(t = 15000) {
   const before = await promptCount();
   const s = Date.now();
@@ -39,7 +39,7 @@ async function run(cmd) {
   const finished = await settle(15000);
   const lines = (await screen()).split('\n');
   // drop the echoed command and the trailing prompt
-  const out = lines.slice(1).filter(l => !/^#\s?$/.test(l)).join('\n');
+  const out = lines.slice(1).filter(l => !/^[#$]\s?$/.test(l)).join('\n');
   return { out, finished };
 }
 
@@ -52,7 +52,7 @@ async function expect(name, cmd, re, setup) {
   if (!ok) fails++;
 }
 
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 
 await expect('grep -c 计数', 'grep -c root /etc/passwd', /^1$/m);
 await expect('grep -i 忽略大小写', 'grep -i BROWSIX /etc/passwd', /browsix:x/m);

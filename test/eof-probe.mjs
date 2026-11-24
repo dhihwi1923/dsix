@@ -12,7 +12,7 @@ const screen = () => p.evaluate(() => {
 });
 const tasks = () => p.evaluate(() => Object.keys(window.kernel.tasks).map(id => (+id)+':'+window.kernel.tasks[id].state).join(' '));
 const wait = async (re,t=10000) => { const s=Date.now(); while(Date.now()-s<t){ if(re.test(await screen())) return true; await p.waitForTimeout(120);} return false; };
-await wait(/^#\s?$/m, 20000);
+await wait(/^[#$]\s?$/m, 20000);
 await p.keyboard.press('Control+d');
 await p.waitForTimeout(2500);
 console.log('Ctrl-D → tasks:', await tasks(), 'tail:', JSON.stringify((await screen()).split('\n').filter(l=>l.trim()).slice(-3)));
