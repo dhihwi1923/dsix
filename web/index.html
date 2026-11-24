@@ -99,6 +99,19 @@
     box-sizing: border-box; display: none; background: #14181a;
   }
   #term-serial.show { display: block; }
+  #term-more > .pane {
+    position: absolute; top: 30px; left: 0; right: 0; bottom: 0; padding: 6px;
+    box-sizing: border-box; display: none;
+  }
+  #tabs .tab .close {
+    margin-left: 6px; color: #6f7c83; font-size: 12px; padding: 0 2px;
+  }
+  #tabs .tab .close:hover { color: #f28b92; }
+  #tabs #tab-add {
+    background: none; border: 0; color: #7d888e; font: inherit; font-size: 15px;
+    padding: 0 10px; cursor: pointer;
+  }
+  #tabs #tab-add:hover { color: #cfe3d8; }
   #tree {
     cursor: default; position: relative;
     width: 0; flex: 0 0 auto; overflow: hidden; background: #1b2022;
@@ -200,9 +213,11 @@
   <div id="main">
     <div id="tabs">
       <button class="tab" data-tab="serial" title="只读的内核日志（/dev/ttyS0）"><span class="dot2"></span>串口 ttyS0</button>
-      <button class="tab active" data-tab="tty1" title="交互式终端"><span class="dot2"></span>终端 tty1</button>
+      <span id="tab-list"></span>
+      <button id="tab-add" title="新建虚拟终端（Ctrl+Shift+T）">+</button>
     </div>
     <div id="term"></div>
+    <div id="term-more"></div>
     <div id="term-serial"></div>
     <div id="tree-toast"></div>
   </div>

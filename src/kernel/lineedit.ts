@@ -89,6 +89,14 @@ export class LineEditor {
 	private searching: boolean = false;
 	private searchTerm: string = '';
 
+	// where the cursor sits inside the logical line (prompt + buffer) we
+	// last painted.  Repaint moves relative to this instead of guessing
+	// with "back N columns", which a terminal clamps at column 0 and which
+	// made the line duplicate itself on every left-arrow.
+	private drawnRow: number = 0;
+	private drawnCol: number = 0;
+	private drawnValid: boolean = false;
+
 	enabled: boolean = false;
 
 	private hooks: EditorHooks;
@@ -123,6 +131,13 @@ export class LineEditor {
 		this.cursor = 0;
 		this.searching = false;
 		this.searchTerm = '';
+		this.drawnValid = false;
+	}
+
+	/** A newline was printed: the next paint starts at a fresh line. */
+	private newLine(): void {
+		this.hooks.write('\r\n');
+		this.drawnValid = false;
 	}
 
 	// ---- byte/keys in ------------------------------------------
@@ -502,7 +517,7 @@ export class LineEditor {
 				this.hooks.write(cands[i] + ((i % cols) === cols - 1 ? '\r\n' : '\t'));
 			}
 			if (cands.length % cols !== 0)
-				this.hooks.write('\r\n');
+				this.newLine();
 			this.repaint(true);
 		}).catch(() => {
 			this.hooks.write('\x07');
@@ -522,39 +537,63 @@ export class LineEditor {
 		this.buf = '';
 		this.cursor = 0;
 		this.searching = false;
-		this.hooks.write('\r\n');
+		this.newLine();
 		this.hooks.submit(line);
 	}
 
-	/** Repaint the whole line: prompt + buffer, then place the cursor. */
+	/**
+	 * Repaint the whole line: prompt + buffer, then place the cursor.
+	 *
+	 * The previous version moved the cursor back with "CUB N", which a
+	 * terminal clamps at column 0 -- on a wrapped line that left the cursor
+	 * on the wrong row and every keypress painted the line again, one row
+	 * lower.  Here the movement is expressed as rows up/down plus a column,
+	 * so clamping cannot happen.
+	 */
 	repaint(forcePrompt: boolean = false): void {
 		let prompt = this.hooks.prompt();
 		if ((<any>globalThis).__ED_DEBUG)
 			console.log('[ed] repaint prompt=' + JSON.stringify(prompt) + ' buf=' + JSON.stringify(this.buf) + ' cur=' + this.cursor);
-		let cols = this.hooks.cols();
-		// start from the beginning of the current screen line
-		this.hooks.write('\r\x1b[K' + prompt + this.buf);
-		// columns, not code units: a CJK character occupies two cells
+		let cols = Math.max(1, this.hooks.cols());
+
 		let pw = displayWidth(prompt);
 		let total = pw + displayWidth(this.buf);
 		let curAbs = pw + displayWidth(this.buf.slice(0, this.cursor));
-		let fromEnd = total - curAbs;
-		let row = Math.floor(total / cols);
-		let endCol = total % cols;
+		let curRow = Math.floor(curAbs / cols);
 		let curCol = curAbs % cols;
-		if (fromEnd > 0) {
-			if (endCol === 0 && row > 0) {
-				// the cursor is at column 0 of the next row
-				this.hooks.write('\x1b[1A');
-			}
-			let back = fromEnd;
-			if (back > curCol) {
-				// wrap backwards: go up a row first
-				this.hooks.write('\x1b[1A');
-				back = curCol + (cols - curCol);
-			}
-			if (back > 0)
-				this.hooks.write('\x1b[' + back + 'D');
+
+		if (!this.drawnValid) {
+			// a fresh line: the prompt is on screen and the cursor is at
+			// its end
+			this.drawnRow = 0;
+			this.drawnCol = pw;
+			this.drawnValid = true;
 		}
+
+		let out = '';
+		// 1. back to the first row of the logical line
+		out += '\r';
+		if (this.drawnRow > 0)
+			out += '\x1b[' + this.drawnRow + 'A';
+		// 2. wipe what is left of the old paint, redraw
+		out += '\x1b[J';
+		out += prompt + this.buf;
+		// 3. from the end of the new paint to the cursor.  A terminal parks
+		//    the cursor on the last column while a wrap is pending, so the
+		//    end position is (total - 1), not total.
+		let endPos = Math.max(0, total - 1);
+		let endRow = Math.floor(endPos / cols);
+		out += '\r';
+		let up = endRow - curRow;
+		if (up > 0)
+			out += '\x1b[' + up + 'A';
+		else if (up < 0)
+			out += '\x1b[' + (-up) + 'B';
+		if (curCol > 0)
+			out += '\x1b[' + curCol + 'C';
+		this.hooks.write(out);
+
+		this.drawnRow = curRow;
+		this.drawnCol = curCol;
 	}
 }

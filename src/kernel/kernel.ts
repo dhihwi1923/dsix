@@ -1530,7 +1530,7 @@ export class Syscalls {
 
 		// /proc/tty/*: the terminal's control surface (see procfs.ts).
 		if (isProcTtyPath(fullpath)) {
-			f = new ProcTtyFile(this.kernel.tty, fullpath.slice('/proc/tty/'.length));
+			f = new ProcTtyFile(this.kernel.consoleOfTask(task).tty, fullpath.slice('/proc/tty/'.length));
 			let n = task.addFile(f);
 			cb(0, n);
 			return;
@@ -1547,8 +1547,14 @@ export class Syscalls {
 			return;
 		}
 
-		if (fullpath === '/dev/tty' || fullpath === '/dev/console' || fullpath === '/dev/tty0') {
-			f = new TtyFile(this.kernel.tty, -1, () => task.pgid, () => task.pid);
+		if (fullpath === '/dev/tty' || fullpath === '/dev/console' || fullpath === '/dev/tty0' ||
+			/^\/dev\/tty[1-8]$/.test(fullpath)) {
+			// /dev/tty is "my console"; the numbered ones are fixed,
+			// like a real Linux virtual console
+			let con = (fullpath === '/dev/tty')
+				? this.kernel.consoleOfTask(task)
+				: this.kernel.consoleByPath(fullpath);
+			f = new TtyFile(con.tty, -1, () => task.pgid, () => task.pid);
 			let n = task.addFile(f);
 			cb(0, n);
 			return;
@@ -1867,7 +1873,7 @@ export class Syscalls {
 				if (input && input.length >= 4) {
 					let v = new DataView(input.buffer, input.byteOffset, input.byteLength).getInt32(0, true);
 					tty.pgrp = v;
-					(<Kernel>this.kernel).setForegroundPgrp(v);
+					(<Kernel>this.kernel).setForegroundPgrp(tty, v);
 				}
 				return cb(0);
 			}
@@ -1924,6 +1930,21 @@ function defaultEnvironment(): string[] {
 	];
 }
 
+/** One virtual console: a terminal, its line editor and its job control. */
+export interface Console {
+	id: number;
+	tty: Tty;
+	editor: LineEditor;
+	// the interactive shell on this console, if any
+	shellPid: number;
+	// the process group that currently owns the terminal
+	fgPid: number;
+	// liveness watchdog bookkeeping (see checkLiveness)
+	wedgedSince: number;
+	// closed by the front-end: the slot can be reused, ids stay stable
+	dead?: boolean;
+}
+
 export class Kernel implements IKernel {
 	fs: any; // FIXME
 
@@ -1950,9 +1971,10 @@ export class Kernel implements IKernel {
 
 	private syscalls: AsyncSyscalls;
 
-	// the single system console.  All /dev/tty opens share it, so
-	// that a shell and its children see the same terminal.
-	tty: Tty;
+	// virtual consoles: each one is a terminal (line discipline, window
+	// size), a shell, and a foreground process group.  A task belongs to
+	// exactly one of them (Task.console), and /dev/tty resolves to it.
+	consoles: Console[] = [];
 
 	// serial console: everything the kernel wants to say, ring-buffered
 	// for /dev/ttyS0 and for the log tab in the front-end
@@ -1961,15 +1983,14 @@ export class Kernel implements IKernel {
 	// how much of the ring the front-end has already shown
 	private serialShown: number = 0;
 
-	// pid of the process that currently owns the terminal's
-	// foreground (i.e. the last task spawned onto it)
-	ttyFgPid: number = 0;
+	// console 0 is the one every legacy path still means
+	get tty(): Tty { return this.consoles[0].tty; }
+	get editor(): LineEditor { return this.consoles[0].editor; }
+	get ttyFgPid(): number { return this.consoles[0].fgPid; }
+	set ttyFgPid(v: number) { this.consoles[0].fgPid = v; }
+	get ttyShellPid(): number { return this.consoles[0].shellPid; }
+	set ttyShellPid(v: number) { this.consoles[0].shellPid = v; }
 
-	// the shell process attached to the terminal, if any
-	ttyShellPid: number = 0;
-
-	// interactive line editor (history, completion, cursor)
-	editor: LineEditor = null;
 	private commandCache: string[] = null;
 
 	// --- liveness watchdog -------------------------------------
@@ -2001,62 +2022,7 @@ export class Kernel implements IKernel {
 		this.klog.setBootTime(this.bootTime);
 		this.klog.line('Browsix kernel ' + (typeof __BROWSIX_RELEASE__ !== 'undefined' ? __BROWSIX_RELEASE__ : '') +
 			' booting, ' + nCPUs + ' cpu(s)');
-		this.tty = new Tty({
-			rows: 24,
-			cols: 80,
-			onSignal: (sig: number) => { this.signalForeground(sig); },
-		});
-		// dash's compiled-in PROCINFO.pgid is 42 and its setjobctl()
-		// loops on `tcgetpgrp() != getpgrp()`, so the terminal must
-		// start out agreeing with it.  The first setpgid(2) replaces
-		// this with a real process group.
-		this.tty.pgrp = BOOTSTRAP_PGRP;
-		this.editor = new LineEditor({
-			write: (s: string) => this.tty.writeEditor(s),
-			prompt: () => this.tty.lastLineText,
-			cols: () => this.tty.cols,
-			complete: (prefix: string) => this.completeWord(prefix),
-			submit: (line: string) => {
-				this.rememberCommand(line);
-
-				// dash's `exit` builtin runs inside the command
-				// execution context, where its _exit() path deadlocks
-				// the emterpreter.  The EOF path (^D) is fine, so a
-				// bare `exit` is turned into EOF; `exit N` is still
-				// handed to the shell with a fallback that enforces
-				// the status.
-				let m = /^\s*(exit|logout)\s*(?:([0-9]+))?\s*$/.exec(line);
-				if (m && this.ttyFgPid && (<any>globalThis).__EXIT_DEBUG) {
-					let t = this.tasks[this.ttyFgPid];
-					console.log('[k] exit line: fg=' + this.ttyFgPid + ' exe=' + (t && t.exePath) +
-						' state=' + (t && t.state) + ' shellIsReading=' + this.shellIsReading());
-				}
-				if (m && this.shellIsReading()) {
-					// Hand the exit to the kernel.  dash's own exit
-					// builtin deadlocks the emterpreter when invoked
-					// from the command execution context; a task exit
-					// is clean and the parent shell reaps it normally.
-					let code = (m[2] === undefined) ? 0 : parseInt(m[2], 10);
-					let t = this.innermostShell();
-					if (t) {
-						this.tty.clearInput();
-						this.exit(t, code);
-						return;
-					}
-				}
-
-				this.tty.submitEditedLine(line);
-			},
-			interrupt: () => {
-				// let the shell abandon the line and print a fresh prompt
-				if (this.ttyShellPid && this.ttyShellPid in this.tasks)
-					this.signalForeground(2 /* SIGINT */);
-				else
-					this.tty.submitEditedLine('');
-			},
-			eof: () => this.tty.submitEof(),
-			suspend: () => this.signalForeground(20 /* SIGTSTP */),
-		}, this.loadHistory());
+		this.createConsole();
 		this.syscallsCommon = new Syscalls(this);
 		this.syscalls = new AsyncSyscalls(this.syscallsCommon);
 		this.runQueues = [];
@@ -2065,6 +2031,94 @@ export class Kernel implements IKernel {
 			this.runQueues[i - PRIO_MIN] = [];
 		}
 		this.startWatchdog();
+	}
+
+	/**
+	 * Build a virtual console: a tty, its line editor and the job-control
+	 * bookkeeping that goes with them.  Console 0 exists from boot; the
+	 * front-end asks for more when the user opens a tab.
+	 */
+	createConsole(rows: number = 24, cols: number = 80): number {
+		let id = this.consoles.length;
+		for (let i = 1; i < this.consoles.length; i++)
+			if (this.consoles[i] && this.consoles[i].dead) { id = i; break; }
+		let tty: Tty = new Tty({
+			rows: rows,
+			cols: cols,
+			onSignal: (sig: number) => { this.signalForeground(tty, sig); },
+		});
+		tty.consoleId = id;
+		// dash's compiled-in PROCINFO.pgid is 42 and its setjobctl()
+		// loops on `tcgetpgrp() != getpgrp()`, so the terminal must start
+		// out agreeing with it; the first setpgid(2) replaces this with a
+		// real process group.
+		tty.pgrp = BOOTSTRAP_PGRP;
+		const consoleId = id;
+		const editor = new LineEditor({
+			write: (s: string) => tty.writeEditor(s),
+			prompt: () => tty.lastLineText,
+			cols: () => tty.cols,
+			complete: (prefix: string) => this.completeWord(prefix),
+			submit: (line: string) => this.submitLine(consoleId, line),
+			interrupt: () => {
+				const c = this.consoles[consoleId];
+				if (c.shellPid && c.shellPid in this.tasks)
+					this.signalForeground(c.tty, 2 /* SIGINT */);
+				else
+					c.tty.submitEditedLine('');
+			},
+			eof: () => tty.submitEof(),
+			suspend: () => this.signalForeground(tty, 20 /* SIGTSTP */),
+		}, this.loadHistory());
+		this.consoles[id] = {
+			id: id, tty: tty, editor: editor,
+			shellPid: 0, fgPid: 0, wedgedSince: 0,
+		};
+		return id;
+	}
+
+	/** The console a tty belongs to (console 0 if it is unknown). */
+	private consoleOfTty(tty: Tty): Console {
+		let id = (tty && tty.consoleId !== undefined) ? tty.consoleId : 0;
+		let c = this.consoles[id];
+		return (c && !c.dead) ? c : this.consoles[0];
+	}
+
+	/** The console a process is attached to (inherited from its parent). */
+	consoleOfTask(task: any): Console {
+		let id = (task && task.console !== undefined) ? task.console : 0;
+		let c = this.consoles[id];
+		return (c && !c.dead) ? c : this.consoles[0];
+	}
+
+	/** A line was accepted by a console's line editor. */
+	private submitLine(consoleId: number, line: string): void {
+		const c = this.consoles[consoleId];
+		const tty = c.tty;
+		this.rememberCommand(consoleId, line);
+
+		// dash's `exit` builtin runs inside the command execution context,
+		// where its _exit() path deadlocks the emterpreter.  The EOF path
+		// (^D) is fine, so a bare `exit` is turned into EOF; `exit N` is
+		// still handed to the shell with a fallback that enforces the
+		// status.
+		let m = /^\s*(exit|logout)\s*(?:([0-9]+))?\s*$/.exec(line);
+		if (m && c.fgPid && (<any>globalThis).__EXIT_DEBUG) {
+			let t = this.tasks[c.fgPid];
+			console.log('[k] exit line: fg=' + c.fgPid + ' exe=' + (t && t.exePath) +
+				' state=' + (t && t.state) + ' shellIsReading=' + this.shellIsReading(c));
+		}
+		if (m && this.shellIsReading(c)) {
+			let code = (m[2] === undefined) ? 0 : parseInt(m[2], 10);
+			let t = this.innermostShell(c);
+			if (t) {
+				tty.clearInput();
+				this.exit(t, code);
+				return;
+			}
+		}
+
+		tty.submitEditedLine(line);
 	}
 
 	private startWatchdog(): void {
@@ -2078,32 +2132,37 @@ export class Kernel implements IKernel {
 	 * pending reader for several ticks is not coming back.
 	 */
 	private checkLiveness(): void {
-		let pid = this.ttyShellPid;
+		for (let ci = 0; ci < this.consoles.length; ci++)
+			this.checkConsoleLiveness(this.consoles[ci]);
+	}
+
+	private checkConsoleLiveness(c: Console): void {
+		let pid = c.shellPid;
 		if (!pid || !(pid in this.tasks))
 			return;
 		let task = this.tasks[pid];
 		if (task.state === TaskState.Zombie) {
-			this.wedgedSince = 0;
+			c.wedgedSince = 0;
 			return;
 		}
 		// only when the shell itself owns the terminal: if a job is
 		// running, it may legitimately ignore the tty for a while
-		let noReader = !this.tty.hasPendingRead();
-		let starving = this.tty.queuedBytes > 0 && noReader && this.ttyFgPid === pid;
+		let noReader = !c.tty.hasPendingRead();
+		let starving = c.tty.queuedBytes > 0 && noReader && c.fgPid === pid;
 
 		if (!starving) {
-			this.wedgedSince = 0;
+			c.wedgedSince = 0;
 			return;
 		}
-		if (!this.wedgedSince) {
-			this.wedgedSince = now();
+		if (!c.wedgedSince) {
+			c.wedgedSince = now();
 			return;
 		}
-		if (now() - this.wedgedSince < 2500)
+		if (now() - c.wedgedSince < 2500)
 			return;
 
-		console.error('[kernel] process ' + pid + ' is wedged; reaping it');
-		this.wedgedSince = 0;
+		console.error('[kernel] process ' + pid + ' on console ' + c.id + ' is wedged; reaping it');
+		c.wedgedSince = 0;
 		let notify = this.onWedged;
 		this.exit(task, -constants.SIGKILL);
 		if (notify)
@@ -2226,9 +2285,51 @@ export class Kernel implements IKernel {
 		clearTree(cb || function(): void {});
 	}
 
+	/**
+	 * Close a virtual console: every process that lives on it gets SIGHUP,
+	 * its tty sink is detached and the slot is marked reusable.  Console 0
+	 * is the session the page boots into and cannot be closed.
+	 */
+	closeConsole(id: number): boolean {
+		if (id <= 0)
+			return false;
+		let c = this.consoles[id];
+		if (!c || c.dead)
+			return false;
+		let pids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
+		for (let i = 0; i < pids.length; i++) {
+			let t = this.tasks[pids[i]];
+			if (t && t.state !== TaskState.Zombie && this.consoleOfTask(t) === c)
+				this.exit(t, -1);
+		}
+		c.tty.setSink({ onWrite: () => { } } as TtyOptions);
+		c.shellPid = 0;
+		c.fgPid = 0;
+		c.dead = true;
+		this.klog.line('console ' + id + ' closed');
+		return true;
+	}
+
+	/** The console behind a /dev path (console 0 when the number is unknown). */
+	consoleByPath(path: string): Console {
+		let m = /^\/dev\/tty([0-8])$/.exec(path);
+		if (!m)
+			return this.consoles[0];
+		let id = parseInt(m[1], 10);
+		return this.consoles[id] || this.consoles[0];
+	}
+
 	attachTerminal(opts: TtyOptions): void {
-		this.tty.setSink(opts);
-		this.klog.line('console attached (' + this.tty.cols + 'x' + this.tty.rows + ')');
+		this.attachConsole(0, opts);
+	}
+
+	/** Attach a sink to one console's tty. */
+	attachConsole(id: number, opts: TtyOptions): void {
+		let c = this.consoles[id];
+		if (!c)
+			return;
+		c.tty.setSink(opts);
+		this.klog.line('console ' + id + ' attached (' + c.tty.cols + 'x' + c.tty.rows + ')');
 	}
 
 	/** New serial-console bytes for the front-end's log tab. */
@@ -2240,21 +2341,35 @@ export class Kernel implements IKernel {
 
 	/** Raw keyboard bytes (UTF-8 encoded by the caller). */
 	input(data: string | Uint8Array): void {
-		this.tty.input(data);
+		this.inputConsole(0, data);
+	}
+
+	/** Keyboard bytes for one virtual console. */
+	inputConsole(id: number, data: string | Uint8Array): void {
+		let c = this.consoles[id];
+		if (c)
+			c.tty.input(data);
 	}
 
 	resizeTerminal(cols: number, rows: number): void {
-		let changed = (this.tty.cols !== cols || this.tty.rows !== rows);
-		this.tty.resize(cols, rows);
+		this.resizeConsole(0, cols, rows);
+	}
+
+	resizeConsole(id: number, cols: number, rows: number): void {
+		let c = this.consoles[id];
+		if (!c)
+			return;
+		let changed = (c.tty.cols !== cols || c.tty.rows !== rows);
+		c.tty.resize(cols, rows);
 		if (!changed)
 			return;
 		// programs that query the window size (and full-screen tools)
 		// expect SIGWINCH when it changes
 		let targets: number[] = [];
-		if (this.ttyFgPid && this.ttyFgPid in this.tasks)
-			targets.push(this.ttyFgPid);
-		if (this.ttyShellPid && this.ttyShellPid !== this.ttyFgPid && this.ttyShellPid in this.tasks)
-			targets.push(this.ttyShellPid);
+		if (c.fgPid && c.fgPid in this.tasks)
+			targets.push(c.fgPid);
+		if (c.shellPid && c.shellPid !== c.fgPid && c.shellPid in this.tasks)
+			targets.push(c.shellPid);
 		for (let i = 0; i < targets.length; i++)
 			this.signal(targets[i], 28 /* SIGWINCH */, () => {});
 	}
@@ -2389,8 +2504,11 @@ export class Kernel implements IKernel {
 		task.state = TaskState.Stopped;
 		task.stopReported = false;
 		// a stopped foreground job hands the terminal back to the shell
-		if (this.ttyFgPid === task.pid)
-			this.ttyFgPid = this.ttyShellPid;
+		let c = this.consoleOfTask(task);
+		if (c.fgPid === task.pid) {
+			c.fgPid = (c.shellPid && c.shellPid in this.tasks) ? c.shellPid : 0;
+			c.tty.fgPid = c.fgPid;
+		}
 		if (task.parent)
 			task.parent.childStopped(task.pid, sig);
 	}
@@ -2408,24 +2526,21 @@ export class Kernel implements IKernel {
 	}
 
 	/** tcsetpgrp(3): remember which group owns the terminal. */
-	setForegroundPgrp(pgid: number): void {
+	setForegroundPgrp(tty: Tty, pgid: number): void {
+		let c = this.consoleOfTty(tty);
 		// the tty prefers the exact foreground pid when choosing which
 		// blocked reader gets the next line
 		let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10));
 		for (let i = 0; i < ids.length; i++) {
 			let t = this.tasks[ids[i]];
-			if (t && t.pgid === pgid && t.state !== TaskState.Zombie) {
-				this.ttyFgPid = t.pid;
-				this.tty.fgPid = t.pid;
+			if (t && t.pgid === pgid && t.state !== TaskState.Zombie && this.consoleOfTask(t) === c) {
+				c.fgPid = t.pid;
+				c.tty.fgPid = t.pid;
 				return;
 			}
 		}
-		this.ttyFgPid = this.ttyshellPidSafe();
-		this.tty.fgPid = this.ttyFgPid;
-	}
-
-	private ttyshellPidSafe(): number {
-		return (this.ttyShellPid && this.ttyShellPid in this.tasks) ? this.ttyShellPid : 0;
+		c.fgPid = (c.shellPid && c.shellPid in this.tasks) ? c.shellPid : 0;
+		c.tty.fgPid = c.fgPid;
 	}
 
 	/** Signal the terminal's foreground process group. */
@@ -2527,15 +2642,15 @@ export class Kernel implements IKernel {
 	}
 
 	/** Is a shell (not some other program) waiting on the terminal? */
-	private shellIsReading(): boolean {
-		return this.innermostShell() !== null;
+	private shellIsReading(c: Console): boolean {
+		return this.innermostShell(c) !== null;
 	}
 
 	/**
 	 * The shell that `exit` should act on: with nested shells, the
 	 * newest one.  This is the one the user is looking at.
 	 */
-	private innermostShell(): Task | null {
+	private innermostShell(c: Console): Task | null {
 		let ids = Object.keys(this.tasks).map((k) => parseInt(k, 10)).sort((a, b) => b - a);
 		let candidate: Task = null;
 		for (let i = 0; i < ids.length; i++) {
@@ -2546,8 +2661,8 @@ export class Kernel implements IKernel {
 				continue;
 			if (!candidate)
 				candidate = t;
-			// prefer one that is actually blocked on the terminal
-			if (this.tty.hasPendingRead() && t.pid === this.tty.foregroundReaderPid())
+			// prefer the one that is actually blocked on this console
+			if (c.tty.hasPendingRead() && t.pid === c.tty.foregroundReaderPid())
 				return t;
 		}
 		return candidate;
@@ -2581,13 +2696,14 @@ export class Kernel implements IKernel {
 		}
 	}
 
-	private rememberCommand(line: string): void {
+	private rememberCommand(consoleId: number, line: string): void {
 		if (!line.trim())
 			return;
-		let h = this.editor.history;
+		let ed = this.consoles[consoleId].editor;
+		let h = ed.history;
 		if (h.length && h[h.length - 1] === line)
 			return;
-		this.editor.pushHistory(line);
+		ed.pushHistory(line);
 		try {
 			if (typeof localStorage !== 'undefined')
 				localStorage.setItem(this.historyKey, JSON.stringify(h));
@@ -2667,36 +2783,41 @@ export class Kernel implements IKernel {
 	 * Deliver a signal to whichever process currently owns the
 	 * terminal, falling back to the shell.  '^C' goes through here.
 	 */
-	signalForeground(sig: number): void {
+	signalForeground(tty: Tty, sig: number): void {
+		const c = this.consoleOfTty(tty);
+		const ttyFgPid = c.fgPid;
+		const ttyShellPid = c.shellPid;
 		// The terminal knows which group owns it (tcsetpgrp).  Use
 		// that when it points at a real, non-shell group: that is
 		// what makes ^C/^Z behave like a real tty.
-		let fgPgid = this.tty.pgrp;
-		let shell = (this.ttyShellPid in this.tasks) ? this.tasks[this.ttyShellPid] : null;
+		let fgPgid = tty.pgrp;
+		let shell = (ttyShellPid in this.tasks) ? this.tasks[ttyShellPid] : null;
 		if (fgPgid && shell && fgPgid !== shell.pgid) {
 			if (sig === 2 || sig === 3) {
-				this.tty.interruptReader();
+				tty.interruptReader();
 				this.deliverSignalToGroup(fgPgid, sig);
 				this.armGroupInterruptFallback(fgPgid, sig);
 				return;
 			}
 			if (this.deliverSignalToGroup(fgPgid, sig)) {
-				if (sig === 20)
-					this.ttyFgPid = this.ttyShellPid;
+				if (sig === 20) {
+					c.fgPid = ttyShellPid;
+					tty.fgPid = ttyShellPid;
+				}
 				return;
 			}
 		}
 
-		let target = this.ttyFgPid;
+		let target = ttyFgPid;
 		if (!target || !(target in this.tasks))
-			target = this.ttyShellPid;
+			target = ttyShellPid;
 		if (!target || !(target in this.tasks))
 			return;
 
 		// A signal aimed at the shell while it waits for input must
 		// not kill it: an interactive shell ignores SIGINT and just
 		// abandons the current line, then prints a fresh prompt.
-		if (target === this.ttyShellPid) {
+		if (target === ttyShellPid) {
 			if (sig === 2 /* SIGINT */ || sig === 3 /* SIGQUIT */) {
 				// Two steps, because both behaviours are wanted:
 				//   1. EINTR, so `read` returns and a
@@ -2704,13 +2825,13 @@ export class Kernel implements IKernel {
 				//   2. a blank line, because dash's read builtin
 				//      transparently retries on EINTR and would
 				//      otherwise leave the user without a prompt
-				let interrupted = this.tty.interruptReader();
+				let interrupted = tty.interruptReader();
 				if (!interrupted) {
-					this.tty.submitEmptyLine();
+					tty.submitEmptyLine();
 				} else {
 					setTimeout(() => {
-						if (!this.tty.hasPendingRead())
-							this.tty.submitEmptyLine();
+						if (!tty.hasPendingRead())
+							tty.submitEmptyLine();
 					}, 0);
 				}
 			}
@@ -2720,7 +2841,7 @@ export class Kernel implements IKernel {
 		// a blocked read returns EINTR, so `read`-style programs stop
 		// waiting even if they install no handler
 		if (sig === 2 /* SIGINT */ || sig === 3 /* SIGQUIT */)
-			this.tty.interruptReader();
+			tty.interruptReader();
 
 		// ask the process to handle the signal ...
 		this.signal(target, sig, () => {});
@@ -2738,6 +2859,18 @@ export class Kernel implements IKernel {
 	 * optional (the tty is the output sink).
 	 */
 	systemTty(cmd: string, onExit?: ExitCallback, onStdout?: OutputCallback, onStderr?: OutputCallback): void {
+		this.systemTtyOn(0, cmd, onExit, onStdout, onStderr);
+	}
+
+	/**
+	 * Start a command with fd 0/1/2 wired to one console's terminal.
+	 * Used for the login shell (console 0 at boot, and every tab the
+	 * user opens afterwards).
+	 */
+	systemTtyOn(consoleId: number, cmd: string, onExit?: ExitCallback, onStdout?: OutputCallback, onStderr?: OutputCallback): void {
+		let c = this.consoles[consoleId];
+		if (!c)
+			return;
 		let parts: string[] = parseCommand(cmd);
 		let env: string[] = defaultEnvironment();
 		// the descriptors resolve their pgid lazily: the task object
@@ -2746,30 +2879,32 @@ export class Kernel implements IKernel {
 		let pgid = (): number => (spawned ? spawned.pgid : 0);
 		let taskPid = (): number => (spawned ? spawned.pid : 0);
 		let files: {[n: number]: IFile; } = {
-			0: new TtyFile(this.tty, -1, pgid, taskPid),
-			1: new TtyFile(this.tty, -1, pgid, taskPid),
-			2: new TtyFile(this.tty, -1, pgid, taskPid),
+			0: new TtyFile(c.tty, -1, pgid, taskPid),
+			1: new TtyFile(c.tty, -1, pgid, taskPid),
+			2: new TtyFile(c.tty, -1, pgid, taskPid),
 		};
-		this.tty.setEditor(this.editor);
-		this.editor.reset();
+		c.tty.setEditor(c.editor);
+		c.editor.reset();
 		this.spawn(null, '/', parts[0], parts, env, null, (err: any, pid: number) => {
 			if (err) {
 				let code = -666;
 				if (err.errno === ENOENT) {
 					code = -constants.ENOENT;
-					this.tty.writeString(parts[0] + ': command not found\n');
+					c.tty.writeString(parts[0] + ': command not found\n');
 				}
 				if (onExit) onExit(-1, code);
 				return;
 			}
 			let t = this.tasks[pid];
 			spawned = t;
-			this.ttyShellPid = pid;
-			this.ttyFgPid = pid;
+			t.console = c.id;
+			c.shellPid = pid;
+			c.fgPid = pid;
 			// the login shell starts in the bootstrap group, in the
 			// foreground: this is what setjobctl() checks for
 			t.pgid = BOOTSTRAP_PGRP;
-			this.tty.pgrp = t.pgid;
+			c.tty.pgrp = t.pgid;
+			c.tty.fgPid = pid;
 			this.onWedged = (wpid: number) => {
 				if (wpid !== pid) return;
 				// give the UI a chance to restart the session
@@ -2919,11 +3054,12 @@ export class Kernel implements IKernel {
 		}
 		task.exit(code);
 		this.klog.line('exit pid ' + task.pid + ' code ' + code);
-		// if the foreground process is gone, the shell gets the
-		// terminal back
-		if (this.ttyFgPid === task.pid) {
-			this.ttyFgPid = (this.ttyShellPid && this.ttyShellPid in this.tasks)
-				? this.ttyShellPid : 0;
+		// if the foreground process is gone, the shell of that console
+		// gets the terminal back
+		let c = this.consoleOfTask(task);
+		if (c.fgPid === task.pid) {
+			c.fgPid = (c.shellPid && c.shellPid in this.tasks) ? c.shellPid : 0;
+			c.tty.fgPid = c.fgPid;
 		}
 	}
 
@@ -3117,18 +3253,20 @@ export class Kernel implements IKernel {
 		// a process that gets the terminal becomes the foreground
 		// process unless job control moved it to a background group
 		if (files[0] && isTtyFile(files[0])) {
-			this.ttyFgPid = pid;
+			let c = this.consoleOfTty((<TtyFile>files[0]).tty);
+			task.console = c.id;
+			c.fgPid = pid;
 			// only steal the terminal if the group already owns it:
 			// background jobs must not
-			if (task.pgid === this.tty.pgrp)
-				this.tty.fgPid = pid;
+			if (task.pgid === c.tty.pgrp)
+				c.tty.fgPid = pid;
 
 			// The console starts /bin/login, which then spawns the real
 			// shell; from then on the *shell* is the terminal's shell, not
 			// login.  Without this, ^C at a job is routed against login's
 			// group and can take the shell down.
-			if (parent && parent.pid === this.ttyShellPid) {
-				this.ttyShellPid = pid;
+			if (parent && parent.pid === c.shellPid) {
+				c.shellPid = pid;
 				this.ttyFgPid = pid;
 				this.tty.fgPid = pid;
 				this.tty.pgrp = task.pgid;
@@ -3222,6 +3360,9 @@ export class Task implements ITask {
 
 	pid: number;
 
+	// which virtual console this process is attached to (inherited)
+	console: number = 0;
+
 	// sparse map of files
 	files: {[n: number]: IFile; } = {};
 
@@ -3307,6 +3448,8 @@ export class Task implements ITask {
 		// a new process joins its parent's group (POSIX); a process
 		// with no parent becomes the leader of its own group
 		this.pgid = parent ? parent.pgid : pid;
+		// ... and its parent's console, unless spawn() says otherwise
+		this.console = parent ? parent.console : 0;
 
 		this.blobUrl = blobUrl;
 		this.heap = heap;

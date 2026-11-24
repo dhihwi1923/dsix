@@ -72,30 +72,170 @@
   serialTerm.loadAddon(serialFit);
   serialTerm.open(serialEl);
 
-  let activeTab = 'tty1';
+  // --- virtual consoles ---------------------------------------------------
+  //
+  // Every tab except "serial" is one virtual console in the kernel: its own
+  // tty, its own shell, its own job control.  Console 0 lives in #term (so
+  // window.__term keeps working for tests); extra ones get their own xterm
+  // in #term-more, created on demand.
+  const moreEl = document.getElementById('term-more');
+  const tabListEl = document.getElementById('tab-list');
+  const addBtn = document.getElementById('tab-add');
+  const panes = new Map();          // console id -> {term, fit, el}
+  let activeTab = 'c0';
+  let activeConsole = 0;
+
+  function paneOf(id) {
+    if (id === 0) return { term: term, fit: fit, el: termEl };
+    return panes.get(id) || null;
+  }
+  function termOf(id) {
+    const p = paneOf(id);
+    return p ? p.term : null;
+  }
+
+  function createPane(id) {
+    if (id === 0 || panes.has(id)) return paneOf(id);
+    const el = document.createElement('div');
+    el.className = 'pane';
+    moreEl.appendChild(el);
+    const t = new Terminal({
+      cursorBlink: true,
+      fontSize: 14,
+      fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+      theme: {
+        background: '#171a1b', foreground: '#d8dee9', cursor: '#7ec699',
+        selectionBackground: '#3b4a52',
+        black: '#2b3236', red: '#d9646c', green: '#7ec699',
+        yellow: '#e5c07b', blue: '#6fa8dc', magenta: '#c39ac9',
+        cyan: '#63c8c8', white: '#d8dee9',
+        brightBlack: '#5c6a70', brightRed: '#f28b92', brightGreen: '#a3e2b6',
+        brightYellow: '#f0d29b', brightBlue: '#9dc4e8', brightMagenta: '#dbb8e0',
+        brightCyan: '#8fdede', brightWhite: '#ffffff',
+      },
+      allowProposedApi: true,
+      scrollback: 5000,
+      convertEol: false,
+    });
+    const f = new FitAddon.FitAddon();
+    t.loadAddon(f);
+    t.open(el);
+    t.onData(function (data) {
+      if (imeSuppress && data === imeSuppress.text && Date.now() < imeSuppress.until)
+        return;
+      if (kernel) kernel.inputConsole(id, data);
+    });
+    t.onResize(function (size) {
+      if (kernel) kernel.resizeConsole(id, size.cols, size.rows);
+    });
+    t.onSelectionChange ? null : null;
+    wireIme(t, function (data) { if (kernel) kernel.inputConsole(id, data); });
+    const pane = { term: t, fit: f, el: el };
+    panes.set(id, pane);
+    return pane;
+  }
+
+  function tabName(id) { return 'tty' + (id + 1); }
+
+  function consoleIds() {
+    const out = [];
+    if (!kernel || !kernel.consoles) return [0];
+    for (let i = 0; i < kernel.consoles.length; i++) {
+      const c = kernel.consoles[i];
+      if (c && !c.dead) out.push(i);
+    }
+    return out.length ? out : [0];
+  }
+
+  function renderTabs() {
+    if (!tabListEl) return;
+    tabListEl.innerHTML = '';
+    consoleIds().forEach(function (id) {
+      const b = document.createElement('button');
+      b.className = 'tab' + (activeTab === 'c' + id ? ' active' : '');
+      b.setAttribute('data-tab', 'c' + id);
+      b.title = '虚拟终端 /dev/' + tabName(id);
+      const dot = document.createElement('span');
+      dot.className = 'dot2';
+      b.appendChild(dot);
+      b.appendChild(document.createTextNode(tabName(id)));
+      if (id > 0) {
+        const x = document.createElement('span');
+        x.className = 'close';
+        x.setAttribute('data-close', String(id));
+        x.textContent = '×';
+        b.appendChild(x);
+      }
+      tabListEl.appendChild(b);
+    });
+    // the serial tab is static markup; keep its active state in sync
+    const serialBtn = tabsEl && tabsEl.querySelector('[data-tab="serial"]');
+    if (serialBtn) serialBtn.classList.toggle('active', activeTab === 'serial');
+    if (addBtn) addBtn.style.display = kernel ? '' : 'none';
+  }
+
   function showTab(name) {
     activeTab = name;
     const serial = (name === 'serial');
     serialEl.classList.toggle('show', serial);
-    termEl.style.display = serial ? 'none' : '';
-    if (tabsEl)
-      Array.prototype.forEach.call(tabsEl.querySelectorAll('.tab'), function (b) {
-        b.classList.toggle('active', b.getAttribute('data-tab') === name);
-      });
+    const id = serial ? -1 : parseInt(String(name).slice(1), 10);
+    termEl.style.display = (!serial && id === 0) ? '' : 'none';
+    panes.forEach(function (p, pid) {
+      p.el.style.display = (!serial && pid === id) ? 'block' : 'none';
+    });
     if (serial) {
       serialFit.fit();
     } else {
-      fit.fit();
-      try { term.focus(); } catch (e) {}
-      syncTerminalSize();
+      activeConsole = id;
+      const pane = paneOf(id);
+      if (pane) {
+        try { pane.fit.fit(); } catch (e) {}
+        try { pane.term.focus(); } catch (e) {}
+        if (kernel) kernel.resizeConsole(id, pane.term.cols, pane.term.rows);
+      }
     }
+    renderTabs();
   }
+
+  function newConsole() {
+    if (!kernel) return;
+    const id = kernel.createConsole(term.rows, term.cols);
+    createPane(id);
+    startSession(id);
+    showTab('c' + id);
+  }
+
+  function closeConsole(id) {
+    if (!kernel || id <= 0) return;
+    kernel.closeConsole(id);
+    const pane = panes.get(id);
+    if (pane) {
+      try { pane.term.dispose(); } catch (e) {}
+      if (pane.el.parentNode) pane.el.parentNode.removeChild(pane.el);
+      panes.delete(id);
+    }
+    if (activeConsole === id) showTab('c0');
+    else renderTabs();
+  }
+
   if (tabsEl)
     tabsEl.addEventListener('click', function (e) {
+      if (e.target && e.target.getAttribute && e.target.getAttribute('data-close')) {
+        e.stopPropagation();
+        closeConsole(parseInt(e.target.getAttribute('data-close'), 10));
+        return;
+      }
       let el = e.target;
       while (el && el !== tabsEl && !el.getAttribute('data-tab')) el = el.parentNode;
       if (el && el !== tabsEl) showTab(el.getAttribute('data-tab'));
     });
+  if (addBtn) addBtn.addEventListener('click', function () { newConsole(); });
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
+      e.preventDefault();
+      newConsole();
+    }
+  });
 
   function setStatus(cls, title) {
     statusEl.className = 'dot' + (cls ? ' ' + cls : '');
@@ -225,7 +365,21 @@
       // replay the snapshot before the shell starts, so `ls` already shows it
       k.restorePersist(function () {
         setStatus('on', '就绪 — 浏览器内的 POSIX 环境');
-        startShell();
+        // console 0: input and resize are wired once, for the life of the
+        // page; extra consoles wire their own in createPane()
+        term.onData(function (data) {
+          if (imeSuppress && data === imeSuppress.text && Date.now() < imeSuppress.until)
+            return;                        // we already forwarded this composition
+          sendInput(data);
+        });
+        term.onResize(function (size) {
+          if (kernel) kernel.resizeTerminal(size.cols, size.rows);
+        });
+        // ?user=NAME logs in without the prompt, for automation and for
+        // every later session (login restarts after a shell dies)
+        try { autoUser = new URLSearchParams(location.search).get('user'); } catch (e) {}
+        startSession(0);
+        showTab('c0');
         // the tree is useful on a wide screen and in the way on a phone
         let wantTree = window.innerWidth >= 700;
         try {
@@ -777,13 +931,73 @@
     if (treeVisible && kernel) renderTree();
   }, 1000);
 
-  function startShell() {
-    kernel.attachTerminal({
-      rows: term.rows,
-      cols: term.cols,
+  // Everything the user types goes through here, whether it came from a
+  // normal key or from the IME bridge below.
+  function sendInput(data) {
+    if (!data) return;
+    if (!inputReady) {
+      pendingInput += data;
+      return;
+    }
+    kernel.input(data);
+  }
+
+  // --- IME bridge -------------------------------------------------------
+  //
+  // With fcitx on Linux, the first composition of a session is often lost:
+  // the candidate box commits the text, but xterm's onData never fires --
+  // until the next keypress (Enter in the candidate box) flushes it.  So we
+  // listen to the helper textarea ourselves and forward the composition
+  // when xterm did not, then suppress the duplicate if xterm delivers it a
+  // tick later.
+  let imeSuppress = null;
+  let lastOnData = '';
+  let lastOnDataAt = 0;
+
+  function wireIme(t, send) {
+    const ta = t.textarea;
+    if (!ta) return;
+    let compText = '';
+    t.onData(function (data) {
+      lastOnData = data;
+      lastOnDataAt = Date.now();
+    });
+    ta.addEventListener('compositionstart', function () {
+      compText = '';
+      if (document.activeElement !== ta) t.focus();
+    });
+    ta.addEventListener('compositionupdate', function (e) {
+      if (e.data) compText = e.data;
+    });
+    ta.addEventListener('compositionend', function (e) {
+      const text = e.data || compText;
+      compText = '';
+      if (!text) return;
+      // xterm dispatches synchronously inside its own handler, which ran
+      // before ours when it handled the event
+      if (lastOnData === text && Date.now() - lastOnDataAt < 120) return;
+      const stamp = Date.now();
+      setTimeout(function () {
+        // ... or it dispatches on a later tick
+        if (lastOnData === text && lastOnDataAt >= stamp) return;
+        imeSuppress = { text: text, until: Date.now() + 150 };
+        send(text);
+      }, 20);
+    });
+  }
+
+  // Console 0's keyboard/resize wiring is registered once; every console
+  // (including 0) then goes through startSession() to get its sink and its
+  // login shell.
+  function startSession(id) {
+    const t = termOf(id);
+    if (!t) return;
+    kernel.attachConsole(id, {
+      rows: t.rows,
+      cols: t.cols,
       // processes -> screen
       onWrite: function (data) {
-        if (!inputReady) {
+        if (id === 0 && !inputReady) {
           inputReady = true;
           if (pendingInput) {
             const buffered = pendingInput;
@@ -791,82 +1005,71 @@
             kernel.input(buffered);
           }
         }
-        term.write(data);
+        t.write(data);
       },
     });
 
-    // keyboard -> process (the kernel's line discipline handles
-    // echo, backspace, ^C, ^D and line buffering)
-    term.onData(function (data) {
-      if (!inputReady) {
-        pendingInput += data;
-        return;
-      }
-      kernel.input(data);
-    });
-
-    term.onResize(function (size) {
-      kernel.resizeTerminal(size.cols, size.rows);
-    });
-
-    // clear and show the boot banner
-    term.reset();
-    term.write('\x1b[1;32mBrowsix\x1b[0m — POSIX in your browser\r\n');
-    term.write('内核已启动，文件系统已挂载。\r\n\r\n');
+    if (id === 0) {
+      t.reset();
+      t.write('\x1b[1;32mBrowsix\x1b[0m — POSIX in your browser\r\n');
+      t.write('内核已启动，文件系统已挂载。\r\n\r\n');
+    } else {
+      t.write('\x1b[1;32mBrowsix\x1b[0m — 虚拟终端 /dev/' + tabName(id) + '\r\n\r\n');
+    }
 
     // the terminal is fed its input from the kernel, so dash sees a
     // real controlling terminal and comes up in interactive mode
-    // test/automation hook: ?user=NAME logs in without the prompt, and
-    // every later session (login restarts after a shell dies) does too
-    try { autoUser = new URLSearchParams(location.search).get('user'); } catch (e) {}
-    startShellProcess();
+    startLogin(id);
   }
 
-  function startShellProcess() {
-    shellPid = 0;
+  function startLogin(id) {
+    if (id === 0) shellPid = 0;
+    const done = function (pid, code) { attachSession(id, pid, code); };
     // ?user=NAME: write the one-shot marker before every session so that
     // a restart (login exits) logs the same user straight back in
     if (autoUser) {
       const user = autoUser;
       kernel.fs.writeFile('/tmp/.autologin', user, function () {
-        kernel.systemTty('/bin/login', attachSession);
+        kernel.systemTtyOn(id, '/bin/login', done);
       });
       return;
     }
-    kernel.systemTty('/bin/login', attachSession);
+    kernel.systemTtyOn(id, '/bin/login', done);
   }
 
-  function attachSession(pid, code) {
+  function attachSession(id, pid, code) {
+    const t = termOf(id);
+    const con = kernel.consoles && kernel.consoles[id];
 
-      // login hands the terminal to the shell it spawns; when that shell is
-      // still running, login exiting is not the end of the session.  Once
-      // the shell is gone too, this really is the end -- start a new login.
-      const adopted = kernel && kernel.tasks && kernel.tasks[kernel.ttyShellPid];
-      if (adopted && adopted.state !== 3 /* Zombie */ && kernel.ttyShellPid !== pid) {
-        shellPid = 0;
-        return;
-      }
-      shellPid = 0;
-      if (code === 42) {
-        // ^D at the login prompt: leave the console alone
-        setStatus('', '会话已结束');
-        term.write('\r\n\x1b[33m[session ended — 点击「重启」开始新会话]\x1b[0m\r\n');
-        return;
-      }
-      if (code === 0) {
-        // login exits after a shell ends: start a fresh one (getty)
-        startShellProcess();
-        return;
-      }
-      // killed (signal, wedged runtime, worker crash): bring the
-      // session back rather than leaving a dead terminal behind
-      setStatus('err', 'shell 异常退出（code ' + code + '），正在恢复…');
-      term.write('\r\n\x1b[31m[shell exited: ' + code + ' — 正在重启会话]\x1b[0m\r\n');
-      setTimeout(function () {
-        if (!kernel) return;
-        setStatus('on', '已恢复 — 浏览器内的 POSIX 环境');
-        startShellProcess();
-      }, 300);
+    // login hands the terminal to the shell it spawns; when that shell is
+    // still running, login exiting is not the end of the session.  Once
+    // the shell is gone too, this really is the end -- start a new login.
+    const adopted = con && kernel.tasks && kernel.tasks[con.shellPid];
+    if (adopted && adopted.state !== 3 /* Zombie */ && con.shellPid !== pid) {
+      if (id === 0) shellPid = 0;
+      return;
+    }
+    if (id === 0) shellPid = 0;
+    if (code === 42) {
+      // ^D at the login prompt: leave the console alone
+      if (id === 0) setStatus('', '会话已结束');
+      if (t) t.write('\r\n\x1b[33m[session ended]\x1b[0m\r\n');
+      return;
+    }
+    if (code === 0) {
+      // login exits after a shell ends: start a fresh one (getty)
+      startLogin(id);
+      return;
+    }
+    // killed (signal, wedged runtime, worker crash): bring the
+    // session back rather than leaving a dead terminal behind
+    if (id === 0) setStatus('err', 'shell 异常退出（code ' + code + '），正在恢复…');
+    if (t) t.write('\r\n\x1b[31m[shell exited: ' + code + ' — 正在重启会话]\x1b[0m\r\n');
+    setTimeout(function () {
+      if (!kernel) return;
+      if (id === 0) setStatus('on', '已恢复 — 浏览器内的 POSIX 环境');
+      startLogin(id);
+    }, 300);
   }
 
   const clearBtn = document.getElementById('btn-clear');
@@ -890,8 +1093,10 @@
       serialFit.fit();
       return;
     }
-    fit.fit();
-    if (kernel) kernel.resizeTerminal(term.cols, term.rows);
+    const pane = paneOf(activeConsole);
+    if (!pane) return;
+    try { pane.fit.fit(); } catch (e) {}
+    if (kernel) kernel.resizeConsole(activeConsole, pane.term.cols, pane.term.rows);
   });
 
   // the log ring only grows while the tab is open; draining lazily keeps
@@ -902,6 +1107,21 @@
     const d = kernel.serialRead();
     if (d) serialTerm.write(d.indexOf('\n') >= 0 ? d.replace(/\n/g, '\r\n') : d);
   }, 200);
+
+  wireIme(term, sendInput);
+  // a click anywhere in the terminal area must give the keyboard focus
+  // back to xterm (fcitx will not compose without it)
+  termEl.addEventListener('mousedown', function () {
+    setTimeout(function () { try { term.focus(); } catch (e) {} }, 0);
+  });
+  moreEl.addEventListener('mousedown', function (e) {
+    let el = e.target;
+    while (el && el !== moreEl && !el.classList.contains('xterm')) el = el.parentNode;
+    setTimeout(function () {
+      const pane = paneOf(activeConsole);
+      if (pane) { try { pane.term.focus(); } catch (err) {} }
+    }, 0);
+  });
 
   term.focus();
   boot();

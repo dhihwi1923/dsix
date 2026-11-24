@@ -100,6 +100,8 @@ export interface TtyOptions {
 }
 
 export class Tty {
+	/** which virtual console this tty serves (set by the kernel) */
+	consoleId: number = 0;
 	rows: number;
 	cols: number;
 

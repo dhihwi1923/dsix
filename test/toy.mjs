@@ -73,7 +73,7 @@ const serialText = await p.evaluate(() => {
   return L.join('\n');
 });
 check(/Browsix kernel .* booting/.test(serialText), '串口标签显示内核日志');
-await p.click('[data-tab="tty1"]');
+await p.click('[data-tab="c0"]');
 await p.waitForTimeout(500);
 
 await p.keyboard.type('hello-w', { delay: 10 }); await p.keyboard.press('Enter');
