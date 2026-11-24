@@ -72,6 +72,9 @@ check(await run('cal 9 1752', /1\s+2\s+14\s+15\s+16/m), 'cal 1752 年 9 月 2 �
 check(await run('cal 9 1752 | grep -c 13', /^0$/m), 'cal 1752 年 9 月没有 3–13 号');
 check(await run('cal 2 1700 | tail -1', /29$/m), '1700 年 2 月按儒略历有 29 号');
 check(await run('cal 2 1900 | tail -1', /28$/m), '1900 年 2 月按格里高利历没有 29 号');
+check(await run('ls -l /dev/ttyS0', /^crw\S*\s+\d+\s+\S+\s+\S+\s+4,\s*64/m), '/dev/ttyS0 是字符设备 4,64');
+check(await run('head -2 /dev/ttyS0', /Browsix kernel .* booting/m), '/dev/ttyS0 能读到内核启动日志');
+check(await run('head -2 /dev/ttyS0 | wc -l', /^2$/m), '/dev/ttyS0 读到的是完整行');
 check(await run('ls /usr/local', /bin[\s\S]*lib[\s\S]*share/), '/usr/local 存在且有 bin/lib/share');
 check(await run('echo $PATH', /\/usr\/local\/bin/), 'PATH 包含 /usr/local/bin');
 check(await run('cp /usr/bin/hello-w /usr/local/bin/localtool && localtool', /hello, world/m), '/usr/local/bin 里的文件可直接执行');

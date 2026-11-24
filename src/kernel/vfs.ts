@@ -14,7 +14,7 @@ declare var Buffer: any;
 
 /** Entries the kernel owns.  Directories map to their children. */
 export const SYNTHETIC_TREE: {[path: string]: string[]} = {
-	'/dev': ['null', 'zero', 'tty', 'console', 'tty0', 'stdin', 'stdout', 'stderr'],
+	'/dev': ['null', 'zero', 'tty', 'console', 'tty0', 'ttyS0', 'stdin', 'stdout', 'stderr'],
 	'/proc': ['tty', 'ps', 'kill'],
 	'/proc/tty': ['echo', 'icanon', 'isig', 'size', 'pgrp', 'eof'],
 };
@@ -26,6 +26,7 @@ const DEVICE_NUMBERS: {[path: string]: number[]} = {
 	'/dev/tty':     [5, 0],
 	'/dev/console': [5, 1],
 	'/dev/tty0':    [4, 0],
+	'/dev/ttyS0':   [4, 64],
 	'/dev/stdin':   [0, 0],
 	'/dev/stdout':  [0, 1],
 	'/dev/stderr':  [0, 2],

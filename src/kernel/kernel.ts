@@ -20,6 +20,8 @@ import { procLookup, procRootNames, ProcFile, ProcDirFile, ProcEnv } from './pro
 import { VirtualDirFile, isSyntheticDir, isDevicePath, deviceNumbers, makeRdev,
 	virtualDirNames } from './vfs';
 import { LineEditor } from './lineedit';
+import { KernelLog } from './klog';
+import { SerialFile } from './serial';
 import { Tty, TtyFile, TtyOptions, TCGETS, TCSETS, TCSETSW, TCSETSF,
 	TIOCGPGRP, TIOCSPGRP, TIOCGWINSZ, TIOCSWINSZ, FIONREAD,
 	TERMIOS_BYTES } from './tty';
@@ -1537,7 +1539,14 @@ export class Syscalls {
 		// character devices that live in the kernel rather than in
 		// the filesystem.  /dev/tty is the process's controlling
 		// terminal; /dev/console and /dev/tty0 are aliases for the
-		// browser's terminal.
+		// browser's terminal; /dev/ttyS0 is the kernel log.
+		if (fullpath === '/dev/ttyS0') {
+			f = new SerialFile(this.kernel.klog, 0);
+			let n = task.addFile(f);
+			cb(0, n);
+			return;
+		}
+
 		if (fullpath === '/dev/tty' || fullpath === '/dev/console' || fullpath === '/dev/tty0') {
 			f = new TtyFile(this.kernel.tty, -1, () => task.pgid, () => task.pid);
 			let n = task.addFile(f);
@@ -1945,6 +1954,13 @@ export class Kernel implements IKernel {
 	// that a shell and its children see the same terminal.
 	tty: Tty;
 
+	// serial console: everything the kernel wants to say, ring-buffered
+	// for /dev/ttyS0 and for the log tab in the front-end
+	klog: KernelLog = new KernelLog();
+
+	// how much of the ring the front-end has already shown
+	private serialShown: number = 0;
+
 	// pid of the process that currently owns the terminal's
 	// foreground (i.e. the last task spawned onto it)
 	ttyFgPid: number = 0;
@@ -1982,6 +1998,9 @@ export class Kernel implements IKernel {
 		this.outstanding = 0;
 		this.nCPUs = nCPUs;
 		this.fs = fs;
+		this.klog.setBootTime(this.bootTime);
+		this.klog.line('Browsix kernel ' + (typeof __BROWSIX_RELEASE__ !== 'undefined' ? __BROWSIX_RELEASE__ : '') +
+			' booting, ' + nCPUs + ' cpu(s)');
 		this.tty = new Tty({
 			rows: 24,
 			cols: 80,
@@ -2209,6 +2228,14 @@ export class Kernel implements IKernel {
 
 	attachTerminal(opts: TtyOptions): void {
 		this.tty.setSink(opts);
+		this.klog.line('console attached (' + this.tty.cols + 'x' + this.tty.rows + ')');
+	}
+
+	/** New serial-console bytes for the front-end's log tab. */
+	serialRead(max: number = 8192): string {
+		let got = this.klog.read(this.serialShown, max);
+		this.serialShown = got.next;
+		return got.data;
 	}
 
 	/** Raw keyboard bytes (UTF-8 encoded by the caller). */
@@ -2891,6 +2918,7 @@ export class Kernel implements IKernel {
 			return;
 		}
 		task.exit(code);
+		this.klog.line('exit pid ' + task.pid + ' code ' + code);
 		// if the foreground process is gone, the shell gets the
 		// terminal back
 		if (this.ttyFgPid === task.pid) {
@@ -3083,6 +3111,8 @@ export class Kernel implements IKernel {
 
 		let task = new Task(this, parent, pid, '/', name, args, env, files, null, null, null, cb);
 		this.tasks[pid] = task;
+		this.klog.line('exec ' + name + (args && args.length > 1 ? ' ' + args.slice(1).join(' ') : '') +
+			' pid ' + pid + (parent ? ' ppid ' + parent.pid : ''));
 
 		// a process that gets the terminal becomes the foreground
 		// process unless job control moved it to a background group
@@ -3149,6 +3179,8 @@ export class Kernel implements IKernel {
 			});
 		this.tasks[pid] = forkedTask;
 		forkedTaskRef = forkedTask;
+		this.klog.line('fork ' + filename + (args && args.length > 1 ? ' ' + args.slice(1).join(' ') : '') +
+			' pid ' + pid + ' ppid ' + parent.pid);
 	}
 
 	private nextTaskId(): number {

@@ -61,6 +61,21 @@ check(piped, '管道可用');
 await p.keyboard.type('caps', { delay: 10 }); await p.keyboard.press('Enter');
 check(await wait(/SharedArrayBuffer\s+no/, 8000), 'caps 报告沙箱模式');
 
+// serial console tab
+check(await p.evaluate(() => !!document.querySelector('[data-tab="serial"]')), '标签栏里有串口标签');
+await p.keyboard.type('head -3 /dev/ttyS0', { delay: 5 }); await p.keyboard.press('Enter');
+check(await wait(/Browsix kernel .* booting/, 8000), '沙箱里能读 /dev/ttyS0');
+await p.click('[data-tab="serial"]');
+await p.waitForTimeout(900);
+const serialText = await p.evaluate(() => {
+  const b = window.__serialTerm.buffer.active; const L = [];
+  for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) L.push(l.translateToString(true)); }
+  return L.join('\n');
+});
+check(/Browsix kernel .* booting/.test(serialText), '串口标签显示内核日志');
+await p.click('[data-tab="tty1"]');
+await p.waitForTimeout(500);
+
 await p.keyboard.type('hello-w', { delay: 10 }); await p.keyboard.press('Enter');
 await p.waitForTimeout(2500);
 check(/SharedArrayBuffer/.test(await screen()) || !/Hangup/.test(await screen()),

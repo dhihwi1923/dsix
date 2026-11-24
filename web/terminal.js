@@ -41,6 +41,62 @@
   term.open(termEl);
   fit.fit();
 
+  // --- serial console tab ------------------------------------------------
+  //
+  // A second, read-only terminal fed by the kernel's log ring, the way a
+  // serial console shows dmesg.  The tab bar switches between the two;
+  // only the console that is on screen gets fitted (a hidden xterm has
+  // no size to fit to).
+  const tabsEl = document.getElementById('tabs');
+  const serialEl = document.getElementById('term-serial');
+  const serialTerm = new Terminal({
+    cursorBlink: false,
+    disableStdin: true,
+    fontSize: 13,
+    fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+    theme: {
+      background: '#14181a',
+      foreground: '#9fb0b8',
+      black: '#20262a', red: '#d9646c', green: '#8fcf9f',
+      yellow: '#d9c07b', blue: '#7ba7c9', magenta: '#b394b9',
+      cyan: '#6fb0b0', white: '#9fb0b8',
+      brightBlack: '#5c6a70', brightRed: '#f28b92', brightGreen: '#a3e2b6',
+      brightYellow: '#f0d29b', brightBlue: '#9dc4e8', brightMagenta: '#dbb8e0',
+      brightCyan: '#8fdede', brightWhite: '#ffffff',
+    },
+    scrollback: 2000,
+    convertEol: false,
+  });
+  window.__serialTerm = serialTerm;
+  const serialFit = new FitAddon.FitAddon();
+  serialTerm.loadAddon(serialFit);
+  serialTerm.open(serialEl);
+
+  let activeTab = 'tty1';
+  function showTab(name) {
+    activeTab = name;
+    const serial = (name === 'serial');
+    serialEl.classList.toggle('show', serial);
+    termEl.style.display = serial ? 'none' : '';
+    if (tabsEl)
+      Array.prototype.forEach.call(tabsEl.querySelectorAll('.tab'), function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === name);
+      });
+    if (serial) {
+      serialFit.fit();
+    } else {
+      fit.fit();
+      try { term.focus(); } catch (e) {}
+      syncTerminalSize();
+    }
+  }
+  if (tabsEl)
+    tabsEl.addEventListener('click', function (e) {
+      let el = e.target;
+      while (el && el !== tabsEl && !el.getAttribute('data-tab')) el = el.parentNode;
+      if (el && el !== tabsEl) showTab(el.getAttribute('data-tab'));
+    });
+
   function setStatus(cls, title) {
     statusEl.className = 'dot' + (cls ? ' ' + cls : '');
     titleEl.textContent = title;
@@ -830,9 +886,22 @@
   });
 
   window.addEventListener('resize', function () {
+    if (activeTab === 'serial') {
+      serialFit.fit();
+      return;
+    }
     fit.fit();
     if (kernel) kernel.resizeTerminal(term.cols, term.rows);
   });
+
+  // the log ring only grows while the tab is open; draining lazily keeps
+  // switch-in cheap and avoids writing to a hidden xterm forever
+  setInterval(function () {
+    if (!kernel || typeof kernel.serialRead !== 'function' || activeTab !== 'serial')
+      return;
+    const d = kernel.serialRead();
+    if (d) serialTerm.write(d.indexOf('\n') >= 0 ? d.replace(/\n/g, '\r\n') : d);
+  }, 200);
 
   term.focus();
   boot();
