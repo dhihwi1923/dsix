@@ -70,7 +70,15 @@
     const landing = document.getElementById('landing');
     if (!landing) return;
     const params = new URLSearchParams(location.search);
-    const skip = params.has('user') || params.get('skip') === '1' || location.hash === '#terminal';
+    const NEVER_KEY = 'browsix.landing.skip';
+    // ?landing=1 forces the page back and forgets the "don't show again" choice
+    const forced = params.get('landing') === '1' || location.hash === '#landing';
+    let remembered = false;
+    try {
+      if (forced) localStorage.removeItem(NEVER_KEY);
+      else remembered = localStorage.getItem(NEVER_KEY) === '1';
+    } catch (e) {}
+    const skip = !forced && (params.has('user') || params.get('skip') === '1' || location.hash === '#terminal' || remembered);
     const capsLine = document.getElementById('landing-caps');
     if (capsLine) {
       if (!caps.sab) {
@@ -81,23 +89,45 @@
       }
     }
     const enter = document.getElementById('enter');
+    const never = document.getElementById('landing-never');
     function go() {
+      if (never && never.checked) {
+        try { localStorage.setItem(NEVER_KEY, '1'); } catch (e) {}
+      }
       landing.classList.add('hide');
       setTimeout(() => { landing.style.display = 'none'; }, 260);
       try { term.focus(); } catch (e) {}
       try { term.refresh(0, term.rows - 1); } catch (e) {}
-      if (params.get('skip') === '1') return;
     }
-    if (skip) { landing.style.display = 'none'; return; }
     if (enter) enter.addEventListener('click', go);
+    if (never) {
+      // clicking the label must not also trigger the Enter shortcut below
+      never.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+      });
+    }
+    // way back in without editing the URL (the hint is gone once it is hidden)
+    const about = document.getElementById('btn-about');
+    if (about) {
+      about.addEventListener('click', function () {
+        try { localStorage.removeItem(NEVER_KEY); } catch (e) {}
+        if (never) never.checked = false;
+        landing.style.display = 'flex';
+        landing.classList.remove('hide');
+        setTimeout(function () {
+          if (never) never.focus();
+        }, 60);
+      });
+    }
     document.addEventListener('keydown', function (e) {
       // only Enter: swallowing Space would break typing once the terminal
       // is behind the landing
-      if (landing.style.display !== 'none' && e.key === 'Enter') {
+      if (landing.style.display !== 'none' && e.key === 'Enter' && !(e.target && e.target.id === 'landing-never')) {
         e.preventDefault();
         go();
       }
     });
+    if (skip) landing.style.display = 'none';
   })();
 
   function boot() {

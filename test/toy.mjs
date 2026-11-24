@@ -66,6 +66,32 @@ await p.waitForTimeout(2500);
 check(/SharedArrayBuffer/.test(await screen()) || !/Hangup/.test(await screen()),
   'wasm 程序失败时给出解释而不是静默挂掉');
 
+// "下次不显示" checkbox: remembered, and ?landing=1 brings the page back.
+// Fresh context so localStorage starts empty.
+const URL0 = 'http://127.0.0.1:8120/toy/demo/index.html';
+const ctx2 = await b.newContext();
+const p2 = await ctx2.newPage();
+const shown = () => p2.evaluate(() => {
+  const l = document.getElementById('landing');
+  return !!l && getComputedStyle(l).display !== 'none';
+});
+await p2.goto(URL0);
+await p2.waitForTimeout(500);
+await p2.click('#landing-never');
+await p2.click('#enter');
+await p2.waitForTimeout(300);
+check(await p2.evaluate(() => localStorage.getItem('browsix.landing.skip') === '1'), '勾选「下次不显示」后记住选择');
+await p2.goto(URL0);
+await p2.waitForTimeout(500);
+check(!(await shown()), '再次访问直接进终端');
+await p2.click('#btn-about');
+await p2.waitForTimeout(200);
+check(await shown(), '工具栏「关于」能再打开介绍页');
+await p2.goto(URL0 + '?landing=1');
+await p2.waitForTimeout(500);
+check(await shown(), '?landing=1 能把介绍页叫回来');
+await ctx2.close();
+
 
 
 console.log(fails ? fails + ' failure(s)' : 'ALL PASS');
