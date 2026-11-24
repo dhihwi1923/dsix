@@ -132,20 +132,21 @@ npm run pack:toy       # 只重新打包提交物
 
 ---
 
-**P1-2 多虚拟控制台（标签 2..N）**
+**P1-2 多虚拟控制台（✅ 已做）**
 
-目标：`+` 新建控制台，每个起独立 login，互不干扰（不同 cwd、不同前台进程）。
+- `Kernel.consoles: Console[]`：每个控制台 = 一个 `Tty` + 一个 `LineEditor` + 自己的
+  `shellPid` / `fgPid` / `wedgedSince`
+- `Task.console` 在 spawn/fork 时继承；`/dev/tty` 解析成调用者的控制台，
+  `/dev/tty1..8` 是固定节点（字符设备 4,N）
+- 作业控制跟着 tty 走：`setForegroundPgrp(tty, pgid)`、`signalForeground(tty, sig)`、
+  `stopTask`/`exit` 都按任务的 console 找前台
+- 看门狗按控制台各跑一份
+- 前端：`+` 新建（`Ctrl+Shift+T` 也行）、标签上的 `×` 关闭（控制台 0 不能关）；
+  关闭 = SIGHUP 该控制台的进程 + 槽位标记 `dead` 供复用（id 不会无限增长）
+- `ps` 在任一标签里都能看到所有控制台的进程（同一个内核，不是多个会话）
 
-- `Kernel.consoles: Tty[]`，`Task.console` 记录控制终端
-- `/dev/tty` 解析成"调用者的控制台"；`/dev/tty1..tty8` 固定节点；`/proc/ttyN/*`
-- `ttyShellPid`/`ttyFgPid`/`pgid` 从内核下移到每个 Tty
-- 前端：每个 console 一个 xterm，切换只显示/隐藏；尺寸按 console 记
-
-风险：作业控制（`^C`/`^Z`/`fg`）依赖 `ttyFgPid`，改完要过 `jobs` 套件；`stty`/`reset`/`su`/`login` 都要改用"调用者的 tty"。
-
-验收：tty1 里 `cd /tmp` 后，tty2 的 `pwd` 仍是 `/`；tty1 的 `sleep 30` 不影响 tty2 输入。
-
-估计：3–5 天。
+验收：`test/consoles.mjs`（17 项）：新建/自动登录/`cd` 互不影响/`ps` 两个 shell/
+`/dev/tty2` 设备号/关闭回收进程/槽位复用。
 
 ---
 
