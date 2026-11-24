@@ -23,6 +23,17 @@ SharedArrayBuffer:   undefined
 
 原因：wasm 程序要**同步**等待内核，同步等待只能靠 `Atomics.wait`，而它需要 SAB。
 
+## 今天新增
+
+| 改动 | 目的 |
+|---|---|
+| `/dev/ttyS0` + `src/kernel/klog.ts` | 64 KB 内核日志环；`head -3 /dev/ttyS0` 能读，字符设备 4,64 |
+| 标签栏（串口 / 终端） | 第二个只读 xterm 显示同一份环，切标签才拉增量 |
+| `$` / `#` | 按账号设 PS1：root `#`，普通用户 `$`（浏览器里 `getuid()` 恒为 0，不能靠它） |
+| `neofetch` | 信息全部来自 `/proc`（version/uptime/meminfo/cpuinfo）+ `/usr/bin` 条目数 |
+| `cal` 1752 | 儒略→格里高利切换，9 月 2 号后直接跳到 14 号 |
+| 跑分（`docs/BENCH.md`） | wasm ≈ native（99.5%），wasm2js = 37%；emterpreter 已无法构建 |
+
 ## 已完成的改造
 
 | 改动 | 目的 |

@@ -46,7 +46,7 @@ async function jobTable() {
   await run('jobs');
   const all = await screen();
   // only the last `jobs` output counts
-  const idx = all.lastIndexOf('# jobs');
+  const idx = Math.max(all.lastIndexOf('# jobs'), all.lastIndexOf('$ jobs'));
   const text = idx >= 0 ? all.slice(idx + 6) : all;
   const out = [];
   const re = /\[(\d+)\]\s*([+-])?\s*(Running|Stopped|Done)\s+(.+)$/gm;

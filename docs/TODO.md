@@ -5,7 +5,9 @@
 ## 0. 一分钟状态
 
 - 仓库：`/home/server/dsh-workspace/browsix-posix`，最新提交见 `git log -1`
-- 系统：浏览器里的 POSIX（JS 内核 + dash + 47 个工具），**24 个测试套件全绿**
+- 系统：浏览器里的 POSIX（JS 内核 + dash + 109 个本地程序），**24 个测试套件全绿**
+- 双终端：标签栏「串口 ttyS0」（只读内核日志）+「终端 tty1」（交互）
+- 提示符：root `#`，普通用户 `$`（按账号设 PS1，不看 `getuid()`——浏览器里那个永远是 0）
 - 参赛形态：B 站 TOY 平台（`/toy/<slug>/` 子路径、严格上传规则）**或** 自有站点 `br.dhihwi1923.qzz.io`（有 COOP/COEP，完整功能）
 - 提交物：`npm run build` 自动产出 `dist-toy/` + `toy.zip`（8.1 MB，index.html 8 KB）
 - 现状一句话：**沙箱里 shell / 管道 / 全部 JS 工具可用；C/wasm 程序需要 SAB，沙箱里不可用**
@@ -38,6 +40,8 @@ npm run pack:toy       # 只重新打包提交物
 | 落地页 | `web/index.html` 的 `#landing`，`web/terminal.js` 的 `wireLanding()` |
 | 演示 | `src/bin/tour.js`（`tour` 命令） |
 | 测试 | `test/*.mjs`，`scripts/test-all.mjs` 并行跑，端口 8110+ |
+| 串口日志 | `src/kernel/klog.ts`（64 KB 环）+ `src/kernel/serial.ts`（`/dev/ttyS0`） |
+| 前端标签 | `web/index.html` 的 `#tabs`，`web/terminal.js` 的 `showTab()` 与轮询 |
 
 **沙箱模式（无 SAB）实测结论**：内核启动、login、dash、管道、所有 JS 工具都正常；`hello-w`/`hello-c` 报
 `needs SharedArrayBuffer` 后退出。原因：wasm 宿主用 `Atomics.wait` 阻塞；dash 用 emterpreter 的
@@ -68,8 +72,9 @@ npm run pack:toy       # 只重新打包提交物
 - 方案：`web/terminal.js` 启动时若 `!params.has('debug')`，把 `console.log/info` 换成空函数，保留 `console.error`/`warn`
 - 文件：`web/terminal.js`
 - 验收：默认打开控制台只剩错误；`?debug=1` 恢复全部
+- 顺带：把内核的 `console.log` 也写一份进 `klog`（P1-1 已做好环，只差接线）
 
-估计：10 分钟。
+估计：10 分钟 + 接线 30 分钟。
 
 ---
 
@@ -94,9 +99,13 @@ npm run pack:toy       # 只重新打包提交物
 
 ### P1 — 系统功能（规划已完成，未开工）
 
-**P1-1 串口标签 0 + `/dev/ttyS0`**
+**P1-1 串口标签 0 + `/dev/ttyS0`（✅ 已做）**
 
-目标：标签栏默认有 0 和 1，标签 0 是只读的内核日志视图。
+已实现：`KernelLog` 64 KB 环，记录 boot / exec / fork / exit；`/dev/ttyS0` 是字符设备 4,64，
+`head -3 /dev/ttyS0` 可读；前端标签栏两个标签，切到串口标签时按 cursor 拉取增量。
+下一步只剩「把 `console.log` 也接进环里」。
+
+原计划（保留作背景）：
 
 - 内核启动 / 进程创建退出 / 看门狗 / 持久化事件写进 64 KB 环形缓冲
 - `/dev/ttyS0` 可读（`cat /dev/ttyS0` 看到滚动日志），写入忽略
@@ -130,27 +139,30 @@ npm run pack:toy       # 只重新打包提交物
 
 ### P2 — 技术债 / 增强
 
-**P2-1 emterpreter 探针（决定 C 程序能否进沙箱）**
+**P2-1 emterpreter / dash 重编（❌ 探针不通过，卡在工具链）**
 
-背景：emterpreter 在 Emscripten 3.1 被删除；dash 用的是 2016 年的老构建。如果换回老工具链（emsdk 2.0.34），C 程序就能：
+结论和证据都写进 `docs/BENCH.md` 了，要点：
 
-- 无 SAB 也能跑（`EmterpreterAsync.handle` 挂起，不用 `Atomics.wait`）
-- 拿到**真 fork**（复制堆，和 dash 同一套协议）
+- `EMTERPRETIFY` 在 emscripten **1.39.16 还在，1.39.17 被删**（逐版本查 `src/settings.js`）
+- 但 1.39.16 上仍然报 `EMTERPRETIFY is not supported by the LLVM wasm backend`——
+  它要 **fastcomp** 后端，而现在的 emsdk 不再发布 fastcomp SDK（`emsdk list --all` 0 条）
+- 拿到 fastcomp 只能从源码编 LLVM，小时级
 
-做法：
+所以 dash 0.5.12 重编、以及"沙箱里跑 C 程序"都**暂时没有路径**。
+现有 2016 dash 是最后一份 emterpreter 构建，别弄丢（`vendor/` 里有）。
 
-1. 装 emsdk 2.0.34（约 1–2 GB，与现有 7.0.1 并存）
-2. 写一个最小 C 程序：`open` / `read` / `write` / `fork`
-3. 新增宿主 `src/runtime/emterpret-host.js`，按 dash 的协议接 `EmterpreterAsync.handle(resume => syscallAsync(...))`
-4. 在**无 SAB** 页面里跑通 → 这条路成立
+顺带测到的性能（`bench.c`，level 5）：
 
-产物要带标记（`// __BROWSIX_HOST__: emterpret`），kernel 按标记选宿主，现有 wasm2js 产物不受影响。
+| 形态 | 分数 | 相对 native |
+|---|---|---|
+| native gcc -O2 | 42.7 | 100% |
+| wasm（完整模式） | 42.5 | 99.5% |
+| wasm2js（沙箱模式） | 15.9 | 37% |
 
-验收：沙箱页里 `cat /etc/hostname`（C 版）能输出，`fork` 返回 0/pid 且子进程继承变量。
+**不要把「性能接近原生」写进沙箱场景的宣传**，那是完整模式才成立的。
 
-估计：探针 1 天；全量迁移 1 天。
-
----
+若将来还想换新 shell，可行路线只有两条：wasm2js + asyncify（没有真 fork，得重写管道的实现），
+或者放弃 dash 换一个纯 JS 的 shell（`wash`/`hush` 之类，工作量另算）。
 
 **P2-2 fork 语义补完（JS 模拟版）**
 

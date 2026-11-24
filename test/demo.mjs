@@ -13,7 +13,7 @@ await wait(/^[#$]\s?$/m, 20000);
 for (const c of ['help', 'uname -a', 'cd /usr/bin', 'pwd', 'ls | head -8', 'ps-not-there || echo "exit codes work: $?"', 'head -3 /etc/passwd', 'echo piped | cat | cat']) {
   await page.keyboard.type(c, {delay:5});
   await page.keyboard.press('Enter');
-  await wait(/# /m, 5000);
+  await wait(/[#$] /m, 5000);
   await page.waitForTimeout(700);
 }
 await page.screenshot({path:'test/demo.png'});

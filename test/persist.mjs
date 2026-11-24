@@ -21,7 +21,7 @@ async function run(cmd, t = 25000) {
   const s = Date.now();
   while (Date.now() - s < t) {
     const lines = (await screen()).split('\n');
-    if (lines[lines.length - 1] === '# ') return true;
+    if (lines[lines.length - 1] === '# ' || lines[lines.length - 1] === '$ ') return true;
     await page.waitForTimeout(150);
   }
   return false;

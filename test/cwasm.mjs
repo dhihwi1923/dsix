@@ -69,7 +69,7 @@ await page.keyboard.type('cat-w /etc/passwd | wc-w -l', { delay: 2 });
 await page.keyboard.press('Enter');
 let pipeOk = false;
 for (let i = 0; i < 100 && !pipeOk; i++) {
-  pipeOk = /(^|\n)#?\s*2\s*(\n|$)/.test(await screen());
+  pipeOk = /(^|\n)[#$]?\s*2\s*(\n|$)/.test(await screen());
   if (!pipeOk) await page.waitForTimeout(150);
 }
 if (!pipeOk) console.log('  screen:', JSON.stringify((await screen()).split('\n').slice(-6)));

@@ -22,7 +22,7 @@ const cmds = [
 for (const c of cmds) {
   await page.keyboard.type(c, { delay: 5 });
   await page.keyboard.press('Enter');
-  await wait(/# /m, 8000);
+  await wait(/[#$] /m, 8000);
   await page.waitForTimeout(600);
 }
 await page.screenshot({ path: 'test/demo-c.png' });

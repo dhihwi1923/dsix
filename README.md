@@ -216,6 +216,8 @@ fork.waitpid(pid, function (st) { /* st.code */ });
 | `sha256sum` | 纯 JS SHA-256 |
 | `dos2unix` / `unix2dos` | CRLF 转换 |
 | `cal` / `banner` / `printenv` / `logname` / `groups` | 杂项 |
+| `neofetch` | 一屏系统信息，全部读 `/proc` |
+| `/dev/ttyS0` | 内核日志串口（64 KB 环），对应前端「串口」标签 |
 
 顺带修的一类问题：**写完立刻 `process.exit()` 会丢输出**（缓冲区还没刷），所有工具
 改成"写到回调里再退出"；`cal`/`banner` 之类不显式退出的工具在管道读端提前关闭时
