@@ -3179,8 +3179,9 @@ export class Kernel implements IKernel {
 			});
 		this.tasks[pid] = forkedTask;
 		forkedTaskRef = forkedTask;
-		this.klog.line('fork ' + filename + (args && args.length > 1 ? ' ' + args.slice(1).join(' ') : '') +
-			' pid ' + pid + ' ppid ' + parent.pid);
+		// at fork time the child still holds the parent's image (dash copies
+		// itself and execs afterwards), so there is no command name to log
+		this.klog.line('fork pid ' + pid + ' ppid ' + parent.pid);
 	}
 
 	private nextTaskId(): number {
