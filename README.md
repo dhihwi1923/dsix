@@ -702,7 +702,7 @@ shell 会一直等一个已经跑完的子进程。
 termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工具。
 详见 [docs/PLAN-SH.md](docs/PLAN-SH.md)，能力基线用 `npm run audit` 复现。
 
-演示脚本见 [docs/DEMO.md](docs/DEMO.md)，全部命令见 [docs/TOOLS.md](docs/TOOLS.md)，自己写 C/C++ 程序见 [docs/PORTING.md](docs/PORTING.md)。
+接下来的工作见 [docs/TODO.md](docs/TODO.md)，演示脚本见 [docs/DEMO.md](docs/DEMO.md)，全部命令见 [docs/TOOLS.md](docs/TOOLS.md)，自己写 C/C++ 程序见 [docs/PORTING.md](docs/PORTING.md)。
 
 自己写 C/C++ 程序请看 [docs/PORTING.md](docs/PORTING.md)。
 
