@@ -28,7 +28,15 @@
 
 ## 系统/其它
 
-`uname` · `hostname` · `uptime` · `free` · `nproc` · `id` · `whoami` · `groups` · `logname` · `env` · `printenv` · `date` · `cal` · `banner` · `clear` · `reset` · `stty` · `tty` · `sh` · `login` · `passwd` · `su` · `help` · `awk` · `wget` · `curl` · `ascii`
+`uname` · `hostname` · `uptime` · `neofetch` · `free` · `nproc` · `id` · `whoami` · `groups` · `logname` · `env` · `printenv` · `date` · `cal` · `banner` · `clear` · `reset` · `stty` · `tty` · `sh` · `login` · `passwd` · `su` · `help` · `awk` · `wget` · `curl` · `ascii`
+
+`neofetch` 的信息全部来自内核自己的 `/proc`（version/uptime/meminfo/cpuinfo）和 `/usr/bin` 的条目数。
+
+## 设备
+
+`/dev/tty` · `/dev/tty0` · `/dev/console` · `/dev/ttyS0` · `/dev/null` · `/dev/zero`
+
+`/dev/ttyS0` 是内核日志串口（64 KB 环形缓冲），`head -3 /dev/ttyS0` 能看到本次会话的启动与 exec/exit 记录；前端标签栏的「串口 ttyS0」标签读的是同一份缓冲。
 
 ## 其它
 

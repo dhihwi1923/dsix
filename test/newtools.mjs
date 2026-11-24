@@ -112,6 +112,9 @@ await p.keyboard.press('Enter');
 await p.waitForTimeout(1200);
 check(await runWait('echo after-vi-quit', /^after-vi-quit\s*$/m), 'vi :q 能退出');
 
+check(await runWait('neofetch', /Browsix Reborn 0\.9\.2/m), 'neofetch 报告版本');
+check((await screen()).indexOf('Memory:') >= 0, 'neofetch 读到 /proc/meminfo');
+
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 console.log('\n--- 屏幕 ---\n' + (await screen()).split('\n').slice(-10).join('\n'));
 if (fails) { console.log(fails + ' failure(s)'); process.exit(1); }
