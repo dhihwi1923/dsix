@@ -47,6 +47,18 @@ npm run pack:toy       # 只重新打包提交物
 `needs SharedArrayBuffer` 后退出。原因：wasm 宿主用 `Atomics.wait` 阻塞；dash 用 emterpreter 的
 `EmterpreterAsync` 挂起，不需要 SAB。
 
+## 2.5 编码与二进制（今晚做完的）
+
+- 终端输入输出全程按字节走：`tty.input()` 用真正的 UTF-8 解码交给行编辑器，提交时用
+  `utf8ToBytes`（原来是 `charCode & 0xff`，中文一提交就变成乱码/续行）
+- raw 模式（vi）不再逐字节投递：一次按键作为一个 Buffer 交给读者，否则每个字节都是
+  非法的 UTF-8 片段，`vi` 里存下来全是 U+FFFD
+- 行编辑器按显示宽度算光标（CJK = 2 列），退格/左右移动跨代理对
+- `vi` 同样按宽度布局，状态栏和截断都按列算
+- `wc -c` 真正数字节；`od` / `xxd` 以二进制读文件（`xxd -r` 也以二进制写）
+- `tar`：ustar + GNU 长文件名，`-cf/-tf/-xf`、`-C`、stdin/stdout，二进制 round-trip
+  用 md5 验证过（`test/encoding.mjs`）
+
 ## 3. 待办
 
 ### P0 — 参赛前必须做

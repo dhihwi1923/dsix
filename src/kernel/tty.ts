@@ -59,9 +59,31 @@ function dbg(msg: string): void {
 }
 
 function utf8Decode(data: Uint8Array): string {
+	// TextDecoder is available in every browser we target; the manual
+	// path is only a fallback (and it must not be latin1, or every
+	// Chinese prompt turns into mojibake)
+	try {
+		if (typeof TextDecoder !== 'undefined')
+			return new TextDecoder('utf-8').decode(data);
+	} catch (e) { }
 	let out = '';
-	for (let i = 0; i < data.length; i++)
-		out += String.fromCharCode(data[i]);
+	let i = 0;
+	while (i < data.length) {
+		let b = data[i++];
+		let cp = b;
+		if (b >= 0xf0 && i + 2 < data.length) {
+			cp = ((b & 0x07) << 18) | ((data[i] & 0x3f) << 12) |
+				((data[i + 1] & 0x3f) << 6) | (data[i + 2] & 0x3f);
+			i += 3;
+		} else if (b >= 0xe0 && i + 1 < data.length) {
+			cp = ((b & 0x0f) << 12) | ((data[i] & 0x3f) << 6) | (data[i + 1] & 0x3f);
+			i += 2;
+		} else if (b >= 0xc0 && i < data.length) {
+			cp = ((b & 0x1f) << 6) | (data[i] & 0x3f);
+			i += 1;
+		}
+		out += String.fromCodePoint(cp);
+	}
 	return out;
 }
 
@@ -287,7 +309,7 @@ export class Tty {
 
 	/** The editor accepted a line: hand it to the reader. */
 	submitEditedLine(line: string): void {
-		let raw = asciiBytes(line);
+		let raw = utf8ToBytes(line);
 		// an empty line is just "\n": a zero-length buffer would be
 		// interpreted as EOF by the reader, which made a bare Enter
 		// close the shell
@@ -316,10 +338,42 @@ export class Tty {
 			bytes = Array.prototype.slice.call(data);
 
 		if (this.editing()) {
-			let text = '';
-			for (let i = 0; i < bytes.length; i++)
-				text += String.fromCharCode(bytes[i]);
-			this.editor.input(text);
+			// the editor works on characters, the tty on bytes
+			this.editor.input(utf8Decode(new Uint8Array(bytes)));
+			return;
+		}
+
+		// raw mode: hand the whole keystroke over as one buffer.  Pushing
+		// it byte by byte made each chunk an invalid UTF-8 sequence on the
+		// reader's side, so every Chinese character arrived as U+FFFD.
+		if (!this.icanon) {
+			let seg: number[] = [];
+			let flush = (): void => {
+				if (!seg.length) return;
+				this.queue.push(new Buffer(seg));
+				this.queuedBytes += seg.length;
+				seg = [];
+			};
+			for (let i = 0; i < bytes.length; i++) {
+				let b = bytes[i];
+				if (this.isig && (b === CTRL_C || b === CTRL_Z || b === CTRL_BACKSLASH)) {
+					flush();
+					if (b === CTRL_C) {
+						this.echoBytes('\r\n^C\r\n');
+						if (this.opts.onSignal) this.opts.onSignal(2 /* SIGINT */);
+					} else if (b === CTRL_Z) {
+						this.echoBytes('^Z\r\n');
+						if (this.opts.onSignal) this.opts.onSignal(20 /* SIGTSTP */);
+					} else {
+						this.echoBytes('^\\\r\n');
+						if (this.opts.onSignal) this.opts.onSignal(3 /* SIGQUIT */);
+					}
+					continue;
+				}
+				seg.push(b);
+			}
+			flush();
+			this.releaseReader();
 			return;
 		}
 
@@ -354,12 +408,6 @@ export class Tty {
 		// particular the line buffer must not be used here -- accumulating
 		// a line and then committing it again on newline delivered every
 		// keystroke twice (vi/ed read ":q" and then received ':q\n').
-		if (!this.icanon) {
-			this.queue.push(new Buffer([b]));
-			this.queuedBytes += 1;
-			this.releaseReader();
-			return;
-		}
 
 		if (b === CR || b === LF) {
 			// enter: terminate the line
@@ -701,9 +749,6 @@ function decodeUtf8(bytes: Uint8Array, tty: Tty): string {
 	return out;
 }
 
-function asciiBytes(s: string): number[] {
-	let out: number[] = [];
-	for (let i = 0; i < s.length; i++)
-		out.push(s.charCodeAt(i) & 0xff);
-	return out;
-}
+// (ASCII-only byte conversion used to live here; it truncated every
+// character above U+00FF and made a submitted Chinese line unparsable,
+// so the editor now always submits UTF-8.)

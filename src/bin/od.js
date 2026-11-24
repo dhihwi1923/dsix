@@ -69,25 +69,40 @@ var queue = files.slice();
 (function next() {
 	var f = queue.shift();
 	if (!f) return process.exit(process.exitCode || 0);
-	var handle = function (text) {
-		var bytes = bytesOf(String(text));
+	var handle = function (data) {
+		var bytes;
+		if (data && typeof data !== 'string' && typeof data.length === 'number') {
+			// binary read: use the bytes as they are, not a UTF-8 round trip
+			bytes = Array.prototype.slice.call(data);
+		} else {
+			bytes = bytesOf(String(data));
+		}
 		if (limit >= 0) bytes = bytes.slice(0, limit);
 		dump(bytes);
 		next();
 	};
 	if (f === '-') {
 		var chunks = [];
-		process.stdin.on('data', function (c) { chunks.push(String(c)); });
-		process.stdin.on('end', function () { handle(chunks.join('')); });
+		process.stdin.on('data', function (c) { chunks.push(c); });
+		process.stdin.on('end', function () {
+			if (chunks.length && typeof chunks[0] !== 'string' && typeof chunks[0].length === 'number') {
+				var all = [];
+				for (var ci = 0; ci < chunks.length; ci++)
+					all = all.concat(Array.prototype.slice.call(chunks[ci]));
+				handle(all);
+			} else {
+				handle(chunks.join(''));
+			}
+		});
 		process.stdin.resume();
 		return;
 	}
-	fs.readFile(f, 'utf8', function (err, text) {
+	fs.readFile(f, function (err, data) {
 		if (err) {
 			process.stderr.write('od: ' + f + ': ' + (err.code || err.message) + '\n');
 			process.exitCode = 1;
 			return next();
 		}
-		handle(text);
+		handle(data);
 	});
 })();

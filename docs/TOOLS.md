@@ -26,6 +26,14 @@
 
 `cp` · `mv` · `rm` · `mkdir` · `rmdir` · `touch` · `ln` · `unlink` · `truncate` · `install` · `mktemp` · `split` · `dd` · `sync`
 
+## 归档
+
+`tar`（ustar，无 gzip）
+
+`tar -cf out.tar DIR` · `tar -tf out.tar` · `tar -xf out.tar -C DIR`
+`tar -cf - DIR | ...` 和 `tar -xf -` 走管道，二进制内容是字节精确的。
+长文件名用 GNU `L` 记录，GNU tar 能直接读。
+
 ## 系统/其它
 
 `uname` · `hostname` · `uptime` · `neofetch` · `free` · `nproc` · `id` · `whoami` · `groups` · `logname` · `env` · `printenv` · `date` · `cal` · `banner` · `clear` · `reset` · `stty` · `tty` · `sh` · `login` · `passwd` · `su` · `help` · `awk` · `wget` · `curl` · `ascii`

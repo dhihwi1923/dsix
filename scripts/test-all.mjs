@@ -26,6 +26,7 @@ const suites = [
   ['persist',     '持久化：刷新后文件/目录/删除都还在'],
   ['tree',        '右侧文件树：展开/折叠/点击输入路径'],
   ['audit-shell', 'sh 能力审计（27 项）'],
+  ['encoding',    '编码与归档：中文输入/vi/tar/二进制'],
   ['toy',         '上传产物：/toy/<slug>/ 下无 COOP/COEP 也能跑'],
 ];
 

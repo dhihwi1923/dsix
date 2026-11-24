@@ -53,27 +53,71 @@ function dump(bytes) {
 
 function undump(text) {
 	var hex = String(text).replace(/^[0-9a-f]+:\s*/gm, '').replace(/[^0-9a-fA-F]/g, '');
-	var out = [];
-	for (var i = 0; i + 1 < hex.length; i += 2)
-		out.push(String.fromCharCode(parseInt(hex.slice(i, i + 2), 16)));
-	process.stdout.write(out.join(''));
+	var n = Math.floor(hex.length / 2);
+	// write a Buffer: a string would be UTF-8 encoded and 0xC8 would turn
+	// into two bytes
+	var out = new Uint8Array(n);
+	for (var i = 0; i < n; i++)
+		out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+	process.stdout.write(toBuffer(out));
 }
 
-var handle = function (text) {
-	if (reverse) undump(text); else dump(bytesOf(String(text)));
+function toBuffer(u8) {
+	if (typeof Buffer === 'undefined') return u8;
+	try { if (Buffer.from) return Buffer.from(u8); } catch (e) { }
+	var b = new Buffer(u8.length);
+	for (var i = 0; i < u8.length; i++) b[i] = u8[i];
+	return b;
+}
+
+function bytesOfData(data) {
+	if (data && typeof data !== 'string' && typeof data.length === 'number')
+		return Array.prototype.slice.call(data);   // binary read: keep the bytes
+	return bytesOf(String(data));
+}
+
+// stdin chunks arrive as bytes (Array/Buffer); String() on those gives
+// "72,101,108..." instead of "Hello"
+function decodeText(chunk) {
+	if (typeof chunk === 'string') return chunk;
+	var u8 = (chunk && chunk.length !== undefined) ? chunk : [];
+	var out = '', i = 0;
+	while (i < u8.length) {
+		var b = u8[i++];
+		var cp;
+		if (b < 0x80) cp = b;
+		else if (b >= 0xf0) { cp = ((b & 7) << 18) | ((u8[i] & 63) << 12) | ((u8[i + 1] & 63) << 6) | (u8[i + 2] & 63); i += 3; }
+		else if (b >= 0xe0) { cp = ((b & 15) << 12) | ((u8[i] & 63) << 6) | (u8[i + 1] & 63); i += 2; }
+		else { cp = ((b & 31) << 6) | (u8[i] & 63); i += 1; }
+		out += String.fromCodePoint(cp);
+	}
+	return out;
+}
+
+var handle = function (data) {
+	if (reverse) undump(decodeText(data)); else dump(bytesOfData(data));
 	process.exit(0);
 };
 if (!file || file === '-') {
 	var chunks = [];
-	process.stdin.on('data', function (c) { chunks.push(String(c)); });
-	process.stdin.on('end', function () { handle(chunks.join('')); });
+	process.stdin.on('data', function (c) { chunks.push(c); });
+	process.stdin.on('end', function () {
+		if (chunks.length && typeof chunks[0] !== 'string' && typeof chunks[0].length === 'number') {
+			var all = [];
+			for (var ci = 0; ci < chunks.length; ci++)
+				all = all.concat(Array.prototype.slice.call(chunks[ci]));
+			handle(all);
+		} else {
+			handle(chunks.join(''));
+		}
+	});
 	process.stdin.resume();
 } else {
-	fs.readFile(file, 'utf8', function (err, text) {
+	fs.readFile(file, function (err, text) {
 		if (err) {
 			process.stderr.write('xxd: ' + file + ': ' + (err.code || err.message) + '\n');
 			process.exit(1);
 		}
-		handle(text);
+		handle(decodeText(text));
 	});
 }

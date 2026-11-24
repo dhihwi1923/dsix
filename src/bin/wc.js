@@ -26,8 +26,19 @@ var pad = function (n) {
 	return s;
 };
 
-function count(text) {
-	var lines = 0, words = 0, bytes = text.length;
+// UTF-8 length without Buffer.byteLength (which the shim may not have)
+function utf8Len(text) {
+	var n = 0;
+	for (var i = 0; i < text.length; i++) {
+		var c = text.codePointAt(i);
+		if (c > 0xffff) i++;
+		n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+	}
+	return n;
+}
+
+function count(text, nbytes) {
+	var lines = 0, words = 0, bytes = (nbytes === undefined) ? utf8Len(text) : nbytes;
 	var inword = false;
 	for (var i = 0; i < text.length; i++) {
 		var ch = text.charCodeAt(i);
@@ -57,25 +68,46 @@ function done() {
 	process.stdout.write('', function () { process.exit(code); });
 }
 
+function emitCount(text, nbytes, label) {
+	var r = count(text, nbytes);
+	totals.lines += r.lines; totals.words += r.words; totals.bytes += r.bytes;
+	emit(r, files.length > 1 ? label : null);
+	done();
+}
+
 function one(name) {
 	var isStdin = !name || name === '-';
-	var read = isStdin
-		? function (cb) {
-			var buf = '';
-			process.stdin.on('data', function (c) { buf += String(c); });
-			process.stdin.on('end', function () { cb(null, buf); });
-		}
-		: function (cb) { fs.readFile(name, 'utf-8', cb); };
-	read(function (err, text) {
+	if (isStdin) {
+		// one stdin can be counted once; `wc -c < file` is the common case
+		var buf = '', n = 0;
+		process.stdin.on('data', function (c) {
+			if (c && typeof c !== 'string' && typeof c.length === 'number') {
+				n += c.length;
+				buf += (c.toString ? c.toString('utf8') : String(c));
+			} else {
+				buf += String(c);
+				n += utf8Len(String(c));
+			}
+		});
+		process.stdin.on('end', function () { emitCount(buf, n, '-'); });
+		return;
+	}
+	// binary read: -c counts bytes, and a file is not required to be UTF-8
+	fs.readFile(name, function (err, data) {
 		if (err) {
 			process.stderr.write('wc: ' + name + ': No such file or directory\n');
 			code = 1;
 			return done();
 		}
-		var r = count(String(text));
-		totals.lines += r.lines; totals.words += r.words; totals.bytes += r.bytes;
-		emit(r, files.length > 1 ? (isStdin ? '-' : name) : null);
-		done();
+		var text, nbytes;
+		if (data && typeof data !== 'string' && typeof data.length === 'number') {
+			nbytes = data.length;
+			text = (data.toString ? data.toString('utf8') : String(data));
+		} else {
+			text = String(data);
+			nbytes = undefined;
+		}
+		emitCount(text, nbytes, name);
 	});
 }
 

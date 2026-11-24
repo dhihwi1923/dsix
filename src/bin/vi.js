@@ -41,6 +41,37 @@ function ttySize(cb) {
 }
 
 function write(s) { process.stdout.write(s); }
+
+// ---- display width (CJK) -----------------------------------------------
+// vi counts columns, not JS code units: a Chinese character occupies two
+// cells, so cursor placement and line truncation have to use widths.
+function cw(ch) {
+	var cp = ch.codePointAt(0);
+	if (cp < 32) return 0;
+	if ((cp >= 0x0300 && cp <= 0x036f) || (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0x200b && cp <= 0x200f)) return 0;
+	if ((cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) ||
+		(cp >= 0xa960 && cp <= 0xa97f) || (cp >= 0xac00 && cp <= 0xd7a3) ||
+		(cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe6f) ||
+		(cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6) ||
+		(cp >= 0x1f300 && cp <= 0x1f64f) || (cp >= 0x1f900 && cp <= 0x1f9ff) ||
+		(cp >= 0x20000 && cp <= 0x3fffd)) return 2;
+	return 1;
+}
+function wstr(s) {
+	var w = 0;
+	for (var ch of s) w += cw(ch);
+	return w;
+}
+/** First `cols` columns of `s` (cutting at a character boundary). */
+function sliceW(s, cols) {
+	var out = '', w = 0;
+	for (var ch of s) {
+		var c = cw(ch);
+		if (w + c > cols) break;
+		out += ch; w += c;
+	}
+	return out;
+}
 function esc(s) { return s; }
 
 // ---- rendering ---------------------------------------------------------
@@ -50,8 +81,8 @@ function statusLine() {
 	var pos = (cy + 1) + ',' + (cx + 1);
 	var left = name + state;
 	var right = pos + '  ' + Math.round((cy + 1) * 100 / Math.max(1, buf.length)) + '%';
-	var fill = cols - left.length - right.length - 1;
-	if (fill < 1) { left = left.slice(0, Math.max(0, cols - right.length - 2)); fill = 1; }
+	var fill = cols - wstr(left) - wstr(right) - 1;
+	if (fill < 1) { left = sliceW(left, Math.max(0, cols - wstr(right) - 2)); fill = 1; }
 	return left + new Array(fill + 1).join(' ') + right;
 }
 
@@ -79,16 +110,18 @@ function render() {
 		} else {
 			text = '~';
 		}
-		out += text.slice(0, cols) + '\x1b[K\r\n';
+		out += sliceW(text, cols) + '\x1b[K\r\n';
 	}
-	out += '\x1b[7m' + statusLine().slice(0, cols) + '\x1b[0m\r\n';
+	out += '\x1b[7m' + sliceW(statusLine(), cols) + '\x1b[0m\r\n';
 	if (mode === 'command') out += ':' + cmdline;
 	else if (mode === 'search') out += (searchDir > 0 ? '/' : '?') + cmdline;
 	else if (message) out += message;
 	else out += '-- ' + (mode === 'insert' ? 'INSERT' : mode === 'replace' ? 'REPLACE' : 'NORMAL') + ' --';
 	out += '\x1b[K';
 	var screenRow = (cy - top) + 1;
-	var screenCol = cx + 1 + (showNumbers ? 5 : 0);
+	// column = display width of everything before the cursor on this line
+	var curLine = (cy < buf.length) ? buf[cy] : '';
+	var screenCol = (showNumbers ? 5 : 0) + wstr(curLine.slice(0, cx)) + 1;
 	out += '\x1b[' + screenRow + ';' + screenCol + 'H';
 	write(out);
 }
@@ -318,10 +351,10 @@ function insertChar(ch) {
 	var line = buf[cy];
 	if (mode === 'replace') {
 		buf[cy] = line.slice(0, cx) + ch + line.slice(Math.min(line.length, cx + 1));
-		cx = Math.min(cx + 1, buf[cy].length - 1);
+		cx = Math.min(cx + ch.length, buf[cy].length - 1);
 	} else {
 		buf[cy] = line.slice(0, cx) + ch + line.slice(cx);
-		cx++;
+		cx += ch.length;
 	}
 	dirty = true;
 }

@@ -41,6 +41,38 @@ export interface EditorHooks {
 	suspend: () => void;
 }
 
+/** Columns a single character takes on screen (East Asian wide = 2). */
+export function charWidth(cp: number): number {
+	if (cp === 0)
+		return 0;
+	if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0))
+		return 0;
+	// combining marks ride along with the previous cell
+	if ((cp >= 0x0300 && cp <= 0x036f) || (cp >= 0xfe00 && cp <= 0xfe0f) ||
+		(cp >= 0x200b && cp <= 0x200f))
+		return 0;
+	if ((cp >= 0x1100 && cp <= 0x115f) ||        // Hangul Jamo
+		(cp >= 0x2e80 && cp <= 0xa4cf) ||        // CJK radicals .. Yi
+		(cp >= 0xa960 && cp <= 0xa97f) ||
+		(cp >= 0xac00 && cp <= 0xd7a3) ||        // Hangul syllables
+		(cp >= 0xf900 && cp <= 0xfaff) ||        // CJK compatibility
+		(cp >= 0xfe30 && cp <= 0xfe6f) ||        // CJK compatibility forms
+		(cp >= 0xff00 && cp <= 0xff60) ||        // fullwidth forms
+		(cp >= 0xffe0 && cp <= 0xffe6) ||
+		(cp >= 0x1f300 && cp <= 0x1f64f) ||      // emoji
+		(cp >= 0x1f900 && cp <= 0x1f9ff) ||
+		(cp >= 0x20000 && cp <= 0x3fffd))        // CJK ext B+
+		return 2;
+	return 1;
+}
+
+export function displayWidth(text: string): number {
+	let w = 0;
+	for (const ch of text)
+		w += charWidth(ch.codePointAt(0));
+	return w;
+}
+
 export class LineEditor {
 	private buf: string = '';
 	private cursor: number = 0;
@@ -114,7 +146,11 @@ export class LineEditor {
 				this.armEscapeTimeout();
 				continue;
 			}
-			this.handleKey(ch, code);
+			// one code point at a time: a surrogate pair is one key
+			const cp = data.codePointAt(i);
+			const full = String.fromCodePoint(cp);
+			if (cp > 0xffff) i++;
+			this.handleKey(full, cp);
 		}
 	}
 
@@ -265,19 +301,27 @@ export class LineEditor {
 
 		// printable (including UTF-8 continuation units)
 		this.buf = this.buf.slice(0, this.cursor) + ch + this.buf.slice(this.cursor);
-		this.cursor += 1;
+		this.cursor += ch.length;
 		this.repaint();
 	}
 
 	// ---- cursor / editing --------------------------------------
 
 	private moveLeft(): void {
-		if (this.cursor > 0) this.cursor--;
+		if (this.cursor === 0) { this.repaint(); return; }
+		let n = 1;
+		let c = this.buf.charCodeAt(this.cursor - 1);
+		if (c >= 0xdc00 && c <= 0xdfff) n = 2;    // step over a surrogate pair
+		this.cursor -= n;
 		this.repaint();
 	}
 
 	private moveRight(): void {
-		if (this.cursor < this.buf.length) this.cursor++;
+		if (this.cursor >= this.buf.length) { this.repaint(); return; }
+		let n = 1;
+		let c = this.buf.charCodeAt(this.cursor);
+		if (c >= 0xd800 && c <= 0xdbff) n = 2;
+		this.cursor += n;
 		this.repaint();
 	}
 
@@ -490,12 +534,14 @@ export class LineEditor {
 		let cols = this.hooks.cols();
 		// start from the beginning of the current screen line
 		this.hooks.write('\r\x1b[K' + prompt + this.buf);
-		// move the cursor back from the end of the buffer
-		let total = prompt.length + this.buf.length;
-		let fromEnd = this.buf.length - this.cursor;
+		// columns, not code units: a CJK character occupies two cells
+		let pw = displayWidth(prompt);
+		let total = pw + displayWidth(this.buf);
+		let curAbs = pw + displayWidth(this.buf.slice(0, this.cursor));
+		let fromEnd = total - curAbs;
 		let row = Math.floor(total / cols);
 		let endCol = total % cols;
-		let curCol = (prompt.length + this.cursor) % cols;
+		let curCol = curAbs % cols;
 		if (fromEnd > 0) {
 			if (endCol === 0 && row > 0) {
 				// the cursor is at column 0 of the next row
