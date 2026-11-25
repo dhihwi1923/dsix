@@ -132,7 +132,10 @@ npm run pack:toy       # 只重新打包提交物
 
 ---
 
-**P1-2 多虚拟控制台（✅ 已做）**
+**P1-2 多虚拟控制台（✅ 已做，默认隐藏）**
+
+> 现在标签栏只显示「串口 ttyS0」和「tty1」。加 `?consoles=1` 恢复 `+` / `×`；
+> 想永久打开，把 `web/terminal.js` 里的 `consolesEnabled` 改成 `true`。
 
 - `Kernel.consoles: Console[]`：每个控制台 = 一个 `Tty` + 一个 `LineEditor` + 自己的
   `shellPid` / `fgPid` / `wedgedSince`

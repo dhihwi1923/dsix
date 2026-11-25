@@ -63,6 +63,12 @@ check(await wait(/SharedArrayBuffer\s+no/, 8000), 'caps 报告沙箱模式');
 
 // serial console tab
 check(await p.evaluate(() => !!document.querySelector('[data-tab="serial"]')), '标签栏里有串口标签');
+check(await p.evaluate(() => {
+  const add = document.getElementById('tab-add');
+  const tabs = document.querySelectorAll('#tabs .tab[data-tab^="c"]');
+  const closes = document.querySelectorAll('#tabs .close');
+  return tabs.length === 1 && closes.length === 0 && (!add || add.style.display === 'none');
+}), '多控制台默认隐藏（没有 + 和 ×）');
 await p.keyboard.type('head -3 /dev/ttyS0', { delay: 5 }); await p.keyboard.press('Enter');
 check(await wait(/Browsix kernel .* booting/, 8000), '沙箱里能读 /dev/ttyS0');
 await p.click('[data-tab="serial"]');

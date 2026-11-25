@@ -33,7 +33,7 @@ SharedArrayBuffer:   undefined
 | `neofetch` | 信息全部来自 `/proc`（version/uptime/meminfo/cpuinfo）+ `/usr/bin` 条目数 |
 | `cal` 1752 | 儒略→格里高利切换，9 月 2 号后直接跳到 14 号 |
 | 跑分（`docs/BENCH.md`） | wasm ≈ native（99.5%），wasm2js = 37%；emterpreter 已无法构建 |
-| 多虚拟控制台 | `+` 新建 / `×` 关闭，每个标签一套 tty + shell + 作业控制，`ps` 跨标签可见 |
+| 多虚拟控制台 | 已实现（内核 + 前端），**默认隐藏**，`?consoles=1` 打开；每个标签一套 tty + shell + 作业控制 |
 | 行编辑器重绘 | 改成按行列相对移动，长按方向键不再复制整行 |
 | IME 桥 | fcitx 首次组合丢字时的兜底转发（等真机验证） |
 

@@ -85,6 +85,14 @@
   let activeTab = 'c0';
   let activeConsole = 0;
 
+  // The console tabs are implemented all the way down (kernel + UI) but
+  // hidden for now: the bar only shows the serial log and console 0.
+  // Flip this to true, or add ?consoles=1 to the URL, to bring them back.
+  let consolesEnabled = false;
+  try {
+    consolesEnabled = new URLSearchParams(location.search).get('consoles') === '1';
+  } catch (e) {}
+
   function paneOf(id) {
     if (id === 0) return { term: term, fit: fit, el: termEl };
     return panes.get(id) || null;
@@ -159,7 +167,7 @@
       dot.className = 'dot2';
       b.appendChild(dot);
       b.appendChild(document.createTextNode(tabName(id)));
-      if (id > 0) {
+      if (id > 0 && consolesEnabled) {
         const x = document.createElement('span');
         x.className = 'close';
         x.setAttribute('data-close', String(id));
@@ -171,7 +179,7 @@
     // the serial tab is static markup; keep its active state in sync
     const serialBtn = tabsEl && tabsEl.querySelector('[data-tab="serial"]');
     if (serialBtn) serialBtn.classList.toggle('active', activeTab === 'serial');
-    if (addBtn) addBtn.style.display = kernel ? '' : 'none';
+    if (addBtn) addBtn.style.display = (consolesEnabled && kernel) ? '' : 'none';
   }
 
   function showTab(name) {
@@ -198,7 +206,7 @@
   }
 
   function newConsole() {
-    if (!kernel) return;
+    if (!kernel || !consolesEnabled) return;
     const id = kernel.createConsole(term.rows, term.cols);
     createPane(id);
     startSession(id);
