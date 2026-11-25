@@ -22,6 +22,8 @@ def probe(p):
     return float(subprocess.check_output(
         ['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p]).strip())
 
+W, H = 1690, 950          # inset size for the screencast
+X, Y = 115, 40
 take_dur = probe(os.path.join(NORM, 'take.mp4'))
 title_end = TITLE
 offset1 = TITLE - XF                       # take starts here on the master timeline
@@ -48,11 +50,13 @@ for key, text in captions:
         f"box=1:boxcolor=0x05070a@0.75:boxborderw=18:x=118:y=1012:"
         f"enable='between(t,{start:.2f},{stop:.2f})'"
     )
+filters.append(
+    f"drawtext=fontfile={FONT}:text='D S I X':fontsize=22:fontcolor=white@0.30:"
+    f"x={X+W-118}:y={Y+H-44}:enable='between(t,{offset1+1:.2f},{offset2-1:.2f})'"
+)
 filters.append('fade=t=in:st=0:d=0.7')
 filters.append(f'fade=t=out:st={total-1.4:.2f}:d=1.4')
 
-W, H = 1690, 950          # inset size for the screencast
-X, Y = 115, 40
 graph = f'''
 [0:v]fps=30,format=yuv420p,settb=AVTB[v0];
 [1:v]fps=30,scale={W}:{H}:flags=lanczos,setsar=1[vid];
@@ -64,10 +68,9 @@ graph = f'''
 [v0][v1]xfade=transition=fade:duration={XF}:offset={offset1:.3f}[vx1];
 [vx1][v2]xfade=transition=fade:duration={XF}:offset={offset2:.3f}[vx2];
 [vx2]{",".join(filters)}[vout];
-[4:a]volume=1.0[a1];
-[5:a]volume=1.0[a2];
-[a1][a2]acrossfade=d=6:c1=tri:c2=tri,tremolo=f=0.10:d=0.30,lowpass=f=1500,volume=1.15,
-afade=t=in:st=0:d=3,afade=t=out:st={total-4:.2f}:d=4[aout]
+[4:a]highpass=f=38,bass=g=-2:f=300:t=q:w=1,treble=g=4:f=2800:t=q:w=1,
+loudnorm=I=-18:TP=-2:LRA=9,
+afade=t=in:st=0:d=1.2,afade=t=out:st={total-3.6:.2f}:d=3.6[aout]
 '''
 path = os.path.join(WORK, 'build.filter')
 open(path, 'w').write(graph)
@@ -79,10 +82,7 @@ subprocess.run([
     '-i', os.path.join(NORM, 'take.mp4'),
     '-loop', '1', '-t', str(take_dur + 1), '-i', os.path.join(CARDS, 'bg.png'),
     '-loop', '1', '-t', str(END), '-i', os.path.join(CARDS, 'end.png'),
-    '-f', 'lavfi', '-t', '46', '-i',
-    "aevalsrc='0.09*sin(2*PI*110*t)+0.06*sin(2*PI*164.81*t)+0.045*sin(2*PI*277.18*t)':s=48000",
-    '-f', 'lavfi', '-t', '46', '-i',
-    "aevalsrc='0.09*sin(2*PI*92.5*t)+0.06*sin(2*PI*138.59*t)+0.045*sin(2*PI*220*t)':s=48000",
+    '-i', os.path.join(WORK, 'music.wav'),
     '-/filter_complex', path,
     '-map', '[vout]', '-map', '[aout]',
     '-t', f'{total:.2f}',
