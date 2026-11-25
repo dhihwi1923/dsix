@@ -64,12 +64,12 @@ function render() {
 	var host = 'browsix';
 
 	var version = 'unknown';
-	var m = /Browsix version (\S+)/.exec(files.version || '');
+	var m = /DSIX version (\S+)/.exec(files.version || '');
 	if (m) version = m[1];
 
 	var up = parseFloat((files.uptime || '0').split(/\s+/)[0]) || 0;
 
-	var cpuLine = 'Browsix Virtual CPU (wasm32)';
+	var cpuLine = 'DSIX Virtual CPU (wasm32)';
 	var cm = /model name\s*:\s*(.+)/.exec(files.cpuinfo || '');
 	if (cm) cpuLine = cm[1].trim();
 	var cores = ((files.cpuinfo || '').match(/^processor\s*:/gm) || []).length || 1;
@@ -85,9 +85,9 @@ function render() {
 	var rule = C2 + '-'.repeat(user.length + host.length + 1) + OFF;
 
 	var out = header + '\n' + rule + '\n';
-	out += prin('OS', 'Browsix Reborn ' + version);
+	out += prin('OS', 'DSIX 1.0 (Amethyst)');
 	out += prin('Host', 'wasm32 · Web Worker per process');
-	out += prin('Kernel', 'browsix (dash + JavaScript kernel)');
+	out += prin('Kernel', version + ' (wasm/js)');
 	out += prin('Uptime', clock(up));
 	out += prin('Packages', (files.packages || 0) + ' (commands in /usr/bin)');
 	out += prin('Shell', (env.SHELL || '/bin/sh') + ' (dash)');

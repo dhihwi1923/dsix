@@ -368,7 +368,7 @@ function feed(chunk) {
 	}
 }
 
-if (!quiet) process.stderr.write('ed 1.0 (Browsix)\n');
+if (!quiet) process.stderr.write('ed 1.0 (DSIX)\n');
 
 function start() {
 	process.stdin.on('data', feed);

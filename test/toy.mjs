@@ -70,7 +70,7 @@ check(await p.evaluate(() => {
   return tabs.length === 1 && closes.length === 0 && (!add || add.style.display === 'none');
 }), '多控制台默认隐藏（没有 + 和 ×）');
 await p.keyboard.type('head -3 /dev/ttyS0', { delay: 5 }); await p.keyboard.press('Enter');
-check(await wait(/Browsix kernel .* booting/, 8000), '沙箱里能读 /dev/ttyS0');
+check(await wait(/DSIX kernel .* booting/, 8000), '沙箱里能读 /dev/ttyS0');
 await p.click('[data-tab="serial"]');
 await p.waitForTimeout(900);
 const serialText = await p.evaluate(() => {
@@ -78,7 +78,7 @@ const serialText = await p.evaluate(() => {
   for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) L.push(l.translateToString(true)); }
   return L.join('\n');
 });
-check(/Browsix kernel .* booting/.test(serialText), '串口标签显示内核日志');
+check(/DSIX kernel .* booting/.test(serialText), '串口标签显示内核日志');
 await p.click('[data-tab="c0"]');
 await p.waitForTimeout(500);
 

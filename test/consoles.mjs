@@ -51,7 +51,7 @@ await page.click('#tab-add');
 await page.waitForTimeout(2500);
 check((await tabs()).length === 2 && /tty2/.test((await tabs())[1]), '「+」开出一个新标签 tty2');
 check(await waitIn(1, /[$#]\s*$/m, 20000), '新控制台自动登录到 shell');
-check(/Browsix/.test(await paneText(1)) && /^[$#]$/m.test(await paneText(1)), '新控制台有自己的欢迎信息和提示符');
+check(/DSIX/.test(await paneText(1)) && /^[$#]$/m.test(await paneText(1)), '新控制台有自己的欢迎信息和提示符');
 
 // ---- the two shells are independent ----------------------------------
 await page.keyboard.type('cd /tmp; pwd', { delay: 4 });

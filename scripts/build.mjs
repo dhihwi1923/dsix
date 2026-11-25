@@ -35,7 +35,7 @@ try {
 try {
   gitTime = execFileSync('git', ['-C', root, 'log', '-1', '--format=%cI']).toString().trim();
 } catch (e) { /* ignore */ }
-const RELEASE = '0.9.2-rb-' + gitRev;
+const RELEASE = '1.0-amethyst-' + gitRev;
 
 // ---------------------------------------------------------------- clean
 fs.rmSync(dist, { recursive: true, force: true });
@@ -206,29 +206,32 @@ if (nW) log(nW + ' wasm programs');
 // a few files that make the system feel less empty
 fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '\n' +
-  'Welcome to Browsix Reborn!\n' +
-  'This project aims to carry on the spirit of Browsix and bring a fully POSIX-compatible environment to the browser!\n' +
-  'Sadly, TOY does not support CORS, so if you run any commands involving pipes or inter-process communication, it will blow up instantly.\n' +
-  'For the full system experience, head over to: br.dhihwi1923.qzz.io\n' +
-  'Bug reports and detailed documentation: github.com/dhihwi1923/browsix-reborn\n' +
-  'Entirely developed with Deppseek V4.1 Flash.\n' +
+  'Welcome to DSIX 1.0 (Amethyst)!\n' +
+  'A POSIX system that lives in a browser tab: kernel, shell, editor and tools,\n' +
+  'with one Web Worker per process.\n' +
+  'It carries on the spirit of the Browsix research project.\n' +
+  'Sadly, TOY does not support CORS, so commands involving pipes or inter-process\n' +
+  'communication will fail there. For the full system: br.dhihwi1923.qzz.io\n' +
+  'Documentation: github.com/dhihwi1923/browsix-reborn\n' +
+  'Entirely developed with DeepSeek V4.1 Flash.\n' +
   'Enjoy it!\n\n');
 fs.writeFileSync(path.join(fsRoot, 'etc/hostname'), 'browsix\n');
 // git identity, so `uname -r/-v` name the revision this image was built
 // from
-fs.writeFileSync(path.join(fsRoot, 'etc/browsix-release'),
-  'SYSNAME=Browsix\n' +
+fs.writeFileSync(path.join(fsRoot, 'etc/dsix-release'),
+  'SYSNAME=DSIX\n' +
   'NODENAME=browsix\n' +
   'RELEASE=' + RELEASE + '\n' +
   'VERSION=' + gitTime + '\n' +
   'MACHINE=wasm/js\n' +
-  'OS=Browsix-Reborn\n');
+  'OS=DSIX\n' +
+  'CODENAME=Amethyst\n');
 log('release: ' + RELEASE);
 // no password for root by default: `su` works out of the box, `passwd`
 // sets one
 fs.writeFileSync(path.join(fsRoot, 'etc/shadow'), 'root:\nbrowsix:\n');
 fs.writeFileSync(path.join(fsRoot, 'etc/passwd'),
-  'root:x:0:0:root:/root:/bin/sh\nbrowsix:x:1000:1000:Browsix:/home/browsix:/bin/sh\n');
+  'root:x:0:0:root:/root:/bin/sh\nbrowsix:x:1000:1000:DSIX:/home/browsix:/bin/sh\n');
 
 // ---------------------------------------------------------------- index.json
 log('indexing filesystem');

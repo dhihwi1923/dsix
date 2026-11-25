@@ -6,7 +6,7 @@
 
 停在落地页 3 秒，让观众看清标题和那四行：
 
-> **Browsix Reborn** — 一个用 JavaScript 写的 POSIX 系统，不是虚拟机。
+> **DSIX** — 一个用 JavaScript 写的 POSIX 系统，不是虚拟机。
 > 1 秒开机 · 7 MB · 真管道 · 能跑自己的 C 程序
 
 **台词**：不是虚拟机，没有系统镜像。内核、shell、编辑器、工具链全是代码，
@@ -35,7 +35,7 @@ tour
 点标签栏的「串口 ttyS0」：
 
 ```
-[   0.000] Browsix kernel 0.9.2-rb-... booting, 1 cpu(s)
+[   0.000] Browsix kernel 1.0-amethyst-... booting, 1 cpu(s)
 [   0.031] console attached (140x31)
 [   0.036] exec /bin/login pid 1
 [   0.116] exec /bin/sh -i pid 2 ppid 1

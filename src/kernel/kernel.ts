@@ -2020,7 +2020,7 @@ export class Kernel implements IKernel {
 		this.nCPUs = nCPUs;
 		this.fs = fs;
 		this.klog.setBootTime(this.bootTime);
-		this.klog.line('Browsix kernel ' + (typeof __BROWSIX_RELEASE__ !== 'undefined' ? __BROWSIX_RELEASE__ : '') +
+		this.klog.line('DSIX kernel ' + (typeof __BROWSIX_RELEASE__ !== 'undefined' ? __BROWSIX_RELEASE__ : '') +
 			' booting, ' + nCPUs + ' cpu(s)');
 		this.createConsole();
 		this.syscallsCommon = new Syscalls(this);

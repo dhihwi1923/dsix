@@ -77,7 +77,7 @@ var SECTIONS = [
 
 function pad(s, n) { while (s.length < n) s += ' '; return s; }
 
-var text = '\n  Browsix — a POSIX-like system running inside your browser.\n\n' +
+var text = '\n  DSIX 1.0 (Amethyst) — a POSIX-like system running inside your browser.\n\n' +
 	'  Every command is a real process in its own Web Worker; pipes and\n' +
 	'  redirections go through the kernel.  Type a command with no arguments\n' +
 	'  for its usage.  The full list lives in docs/TOOLS.md in the repository.\n\n';

@@ -1,3 +1,10 @@
+# DSIX — 浏览器里的 POSIX 系统
+
+**1.0 「Amethyst」** · 内核、shell、编辑器、工具链全在浏览器里，每个进程一个 Web Worker。
+不是虚拟机，没有系统镜像。基于 Browsix 的进程模型与内核思想（见文末「上游与许可」）。
+
+---
+
 ### ^C 与登录进程
 
 `^C` 只打断**前台**读者。之前连后台的 `login` 一起 EINTR，browser-node 把它
@@ -69,7 +76,7 @@ browsix login: root
 Login refused: root has no password set
 browsix login: browsix
 
-Welcome to Browsix Reborn!
+Welcome to DSIX!
 This project aims to carry on the spirit of Browsix and bring a fully POSIX-compatible environment to the browser!
 …
 #
@@ -118,7 +125,7 @@ uid/gid 存进 `Task`，`/proc/<pid>/status` 读的就是它，`id`/`whoami` 也
 内核合成一个像样的 procfs（不是空目录）：
 
 ```
-/proc/version   Browsix version 0.9.2-rb-<提交> (build@<时间>) wasm/js Browsix-Reborn
+/proc/version   Browsix version 1.0-amethyst-<提交> (build@<时间>) wasm/js Browsix-Reborn
 /proc/cpuinfo   processor / model name "Browsix Virtual CPU (wasm32)" / flags wasm js posix
 /proc/meminfo   MemTotal / MemFree / MemAvailable（Chrome 下取 performance.memory）
 /proc/uptime    开机秒数
@@ -518,7 +525,7 @@ esbuild src/kernel/kernel.ts --bundle --format=iife \
   `basename dirname realpath`、`md5sum sha1sum`
 - ✅ 实用工具：`env which date time sleep seq id whoami uname hostname tty uptime stty clear reset help`
 - ✅ 身份：`su`（切 root，口令来自 `/etc/shadow`）、`passwd`（改口令，非 root 需验旧口令）
-- ✅ `uname -a` → `Browsix browsix 0.9.2-rb-<提交> <提交时间> wasm/js Browsix-Reborn`
+- ✅ `uname -a` → `Browsix browsix 1.0-amethyst-<提交> <提交时间> wasm/js Browsix-Reborn`
   （`-s -n -r -v -m -o` 单独可用；值由构建时生成的 `/etc/browsix-release` 提供）
 - ✅ **C 程序**：`hello-c`、`cat-c` 由 Emscripten 编成 JS 后作为普通进程运行（见下节）
 - ✅ **上传文件**：把本机文件拖进终端（或点「上传」），落到 shell 的当前目录
@@ -733,6 +740,11 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 - ⚠️ 移动端键盘/尺寸适配未验证
 
 ---
+
+## 版本与代号
+
+1.0 的代号是 **Amethyst**，之后按 [docs/VERSIONS.md](docs/VERSIONS.md) 的顺序推进：
+Armor → Acacia → Armadillo → Arrow。代号只出现在版本字符串和登录横幅，产品名始终是 DSIX。
 
 ## 复现与调试
 

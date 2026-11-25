@@ -1,5 +1,5 @@
 // C programs: compiled by Emscripten to JavaScript, linked against the
-// Browsix host layer, run as ordinary processes.
+// DSIX host layer, run as ordinary processes.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 import { isKnownNoise } from './noise.mjs';
 const browser = await chromium.launch();

@@ -76,7 +76,7 @@ await expect('sed Nd', 'printf "a\\nb\\nc\\n" | sed 2d', /^a\nc$/m);
 await expect('sed 正则地址', 'printf "x\\ny\\n" | sed -n /y/p', /^y$/m);
 await expect('sed 替换全部 s///g', 'echo aaa | sed s/a/b/g', /^bbb$/m);
 await expect('sed 范围地址', 'printf "1\\n2\\n3\\n4\\n" | sed -n 2,3p', /^2\n3$/m);
-await expect('sed 处理文件（而不是 stdin）', 'sed s/browsix/BROWSIX/ /etc/hostname', /^BROWSIX$/m);
+await expect('sed 处理文件（而不是 stdin）', 'sed s/browsix/DSIX/ /etc/hostname', /^DSIX$/m);
 
 await expect('cut -d -f', 'echo a:b:c | cut -d: -f2', /^b$/m);
 await expect('cut -c 范围', 'echo abcdef | cut -c2-4', /^bcd$/m);

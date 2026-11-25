@@ -362,7 +362,7 @@
       // the shell runs in a worker and cannot see page globals, so publish
       // the capabilities as a file
       try {
-        k.fs.writeFile('/etc/browsix-caps', JSON.stringify(caps), function () {});
+        k.fs.writeFile('/etc/dsix-caps', JSON.stringify(caps), function () {});
       } catch (e) {}
       if (!caps.sab) {
         term.write('\r\n\x1b[33m[沙箱模式]\x1b[0m 本页没有 SharedArrayBuffer（缺少 COOP/COEP 头）：\r\n' +
@@ -1019,10 +1019,10 @@
 
     if (id === 0) {
       t.reset();
-      t.write('\x1b[1;32mBrowsix\x1b[0m — POSIX in your browser\r\n');
+      t.write('\x1b[1;32mDSIX\x1b[0m 1.0 \x1b[2m「Amethyst」\x1b[0m — POSIX in your browser\r\n');
       t.write('内核已启动，文件系统已挂载。\r\n\r\n');
     } else {
-      t.write('\x1b[1;32mBrowsix\x1b[0m — 虚拟终端 /dev/' + tabName(id) + '\r\n\r\n');
+      t.write('\x1b[1;32mDSIX\x1b[0m — 虚拟终端 /dev/' + tabName(id) + '\r\n\r\n');
     }
 
     // the terminal is fed its input from the kernel, so dash sees a

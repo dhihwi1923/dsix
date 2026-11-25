@@ -33,10 +33,10 @@ await wait(/^[#$]\s?$/m, 20000);
 await page.waitForTimeout(800);
 
 await run('cat /proc/version');
-check(/^Browsix version 0\.9\.2-rb-[0-9a-f]+ \(build@\S+\) wasm\/js Browsix-Reborn$/m.test(await screen()), '/proc/version 与 uname 同源');
+check(/^DSIX version 1\.0-amethyst-[0-9a-f]+ \(build@\S+\) wasm\/js DSIX$/m.test(await screen()), '/proc/version 与 uname 同源');
 
 await run('head -6 /proc/cpuinfo');
-check(/model name\s*: Browsix Virtual CPU/.test(await screen()), '/proc/cpuinfo 有 model name');
+check(/model name\s*: DSIX Virtual CPU/.test(await screen()), '/proc/cpuinfo 有 model name');
 
 await run('head -1 /proc/meminfo');
 check(/^MemTotal:\s+\d+ kB$/m.test(await screen()), '/proc/meminfo 有 MemTotal');
@@ -72,7 +72,7 @@ check(/^cpu\s+\d+/m.test(await screen()) && /^processes \d+$/m.test(await screen
 await run('cd /proc && pwd');
 check(/^\/proc$/m.test(await screen()), '可以 cd /proc');
 await run('cat version | head -1');
-check(/^Browsix version /m.test(await screen()), '在 /proc 里可以用相对路径');
+check(/^DSIX version /m.test(await screen()), '在 /proc 里可以用相对路径');
 await run('cd /proc/self && pwd && ls');
 check(/^\/proc\/self$/m.test(await screen()) && /cmdline/.test(await screen()), '可以 cd /proc/self');
 await run('cd /dev && ls');

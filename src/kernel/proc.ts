@@ -96,10 +96,10 @@ function cpuInfo(): string {
 	const out: string[] = [];
 	for (let i = 0; i < Math.min(n, 8); i++) {
 		out.push('processor\t: ' + i);
-		out.push('vendor_id\t: Browsix');
+		out.push('vendor_id\t: DSIX');
 		out.push('cpu family\t: 6');
 		out.push('model\t\t: 1');
-		out.push('model name\t: Browsix Virtual CPU (wasm32)');
+		out.push('model name\t: DSIX Virtual CPU (wasm32)');
 		out.push('stepping\t: 0');
 		out.push('cpu MHz\t\t: 1000.000');
 		out.push('cache size\t: 0 KB');
@@ -115,8 +115,8 @@ function cpuInfo(): string {
 }
 
 function versionLine(env: ProcEnv): string {
-	return 'Browsix version ' + env.release + ' (build@' + env.releaseTime +
-		') wasm/js Browsix-Reborn\n';
+	return 'DSIX version ' + env.release + ' (build@' + env.releaseTime +
+		') wasm/js DSIX\n';
 }
 
 function upLine(env: ProcEnv): string {

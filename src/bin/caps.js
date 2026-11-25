@@ -15,7 +15,7 @@ function report(caps) {
 	process.stdout.write(out, function () { process.exit(0); });
 }
 
-fs.readFile('/etc/browsix-caps', 'utf8', function (err, text) {
+fs.readFile('/etc/dsix-caps', 'utf8', function (err, text) {
 	var caps = {};
 	if (!err) {
 		try { caps = JSON.parse(String(text)); } catch (e) { caps = {}; }

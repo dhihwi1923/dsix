@@ -27,7 +27,7 @@ function step(cmd, args, cb) {
 var steps = [
 	function (next) { title('1. 这是一个运行在浏览器里的 POSIX 系统'); note('内核、shell、工具都在页面里，每个进程是一个 Web Worker。'); next(); },
 	function (next) { step('uname', ['-a'], next); },
-	function (next) { step('cat', ['/etc/browsix-release'], next); },
+	function (next) { step('cat', ['/etc/dsix-release'], next); },
 	function (next) { title('2. 真的文件系统：目录、权限、/proc'); step('ls', ['-l', '/etc'], next); },
 	function (next) { step('head', ['-3', '/proc/cpuinfo'], next); },
 	function (next) { title('3. 真的管道和重定向'); step('sh', ['-c', 'ls /usr/bin | wc -l'], next); },

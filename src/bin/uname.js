@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // uname — the system identity, in the Linux order.
 //
-// The values come from /etc/browsix-release, which the build generates
+// The values come from /etc/dsix-release, which the build generates
 // from git (short commit + commit timestamp), so `uname -r` shows the
 // exact revision the page was built from.
 'use strict';
@@ -35,7 +35,7 @@ args.forEach(function (a) {
 if (!Object.keys(want).length) want.s = true;
 
 function readRelease(cb) {
-	fs.readFile('/etc/browsix-release', 'utf-8', function (err, text) {
+	fs.readFile('/etc/dsix-release', 'utf-8', function (err, text) {
 		var info = {};
 		if (!err && text) {
 			String(text).split('\n').forEach(function (line) {
@@ -50,12 +50,12 @@ function readRelease(cb) {
 readRelease(function (info) {
 	var host = info.NODENAME || 'browsix';
 	var fields = {
-		s: info.SYSNAME || 'Browsix',
+		s: info.SYSNAME || 'DSIX',
 		n: host,
 		r: info.RELEASE || '0.9.2-rb-unknown',
 		v: info.VERSION || 'unknown',
 		m: info.MACHINE || 'wasm/js',
-		o: info.OS || 'Browsix-Reborn',
+		o: info.OS || 'DSIX',
 	};
 	var out = order.filter(function (k) { return want[k]; })
 		.map(function (k) { return fields[k]; }).join(' ');
