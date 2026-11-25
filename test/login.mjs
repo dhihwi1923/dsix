@@ -39,7 +39,7 @@ check(await wait(/Login incorrect/, 6000), '不存在的用户提示 Login incor
 await waitPrompts(3);
 
 await line('browsix');
-check(await wait(/Welcome to DSIX 1\.0 \(Amethyst\)!/, 8000), '无密码的 browsix 直接登录并显示 motd');
+check(await wait(/欢迎来到DSIX（1.0 Amethyst）！/, 8000), '无密码的 browsix 直接登录并显示 motd');
 check(await wait(/^\$ $/m, 8000), '登录后出现 shell 提示符（普通用户是 $）');
 check(!/Password:/.test(await screen()), '无密码时没有要求输入口令');
 
