@@ -1,51 +1,47 @@
-# 发布视频
+# 发布视频（kinetic cut）
 
-产物：`release/DSIX-1.0-Amethyst.mp4`（1920×1080，30 fps，H.264 + AAC，约 80 秒）
+产物：`release/DSIX-1.0-Amethyst.mp4` — 1920×1080 / 30fps / **60 秒**
 
-## 怎么重新生成
+## 结构（卡点剪辑）
 
-需要：`node`、`ffmpeg`、`playwright`（chromium）、宿主机上的 `python3`，
-以及一个跑着的开发服务器（`npm run serve`，默认 :8099）。
+音乐：`You Will Be Perfect`（用户提供），143.5 BPM，drop 在 20.27 s。
+小节 = 1.672 s，所有切点都落在小节线上。
+
+| 时间 | 画面 | 说明 |
+|---|---|---|
+| 0:00 | 冷开场：`> dsix boot` + 闪烁光标 | 只留黑底与一行字 |
+| 0:05 | 真机启动（motd） | 章节 01 / 开机 |
+| 0:10 | 大字卡 `1 秒` | 没有系统镜像 |
+| 0:13 | 大字卡 `7 MB` | 整个系统一个 ZIP |
+| 0:16 | 黑场 `不是虚拟机。` | 憋 3.5 s 等 drop |
+| **0:20.27** | **DSIX 标题 + 淡紫闪白** | 正好卡在 drop |
+| 0:23 | neofetch | 02 / 系统 |
+| 0:26 | ps 进程表 | 03 / 进程 |
+| 0:30 | vi 打中文 | 04 / 编辑器 |
+| 0:35 | tar 中文文件名 + 二进制 + cal 1752 | 05 / 文件 |
+| 0:40 | 新建 tty2 | 06 / 终端 |
+| 0:45 | 大字卡 `156` 个命令 | — |
+| 0:48 | `它现在就在你的浏览器里。` | — |
+| 0:52 | 大字卡 `25` 套测试 | — |
+| 0:55 | 片尾：网址 | 淡出 |
+
+## 重新生成
 
 ```bash
-node video/cards.mjs        # 生成 video/cards/{title,end,bg}.png（Chromium 截图）
-node video/record-take.mjs  # 录一段连续操作，写 .scratch/video/raw/take.webm + marks.json
+node video/cards.mjs         # 标题/片尾/背景（含真实 git hash）
+node video/cards2.mjs        # 冷开场、三张大字卡、金句卡
+node video/record-take.mjs   # 一段连续操作 -> take.webm + marks.json
 ffmpeg -i .scratch/video/raw/take.webm -vf "fps=30,scale=1920:1080" \
        -c:v libx264 -crf 18 -pix_fmt yuv420p .scratch/video/norm/take.mp4
-python3 video/music.py 80.47   # 合成配乐 -> .scratch/video/music.wav
-python3 video/build.py         # 合成：片头 + 画中画 + 字幕 + 片尾 + 配乐
+python3 video/make-film.py   # 卡点剪辑 + 章节字幕 + 混音 -> release 里的 mp4
 ```
 
-## 配乐
+`make-film.py` 顶部的 `SHOT_LIST` 就是镜头表：`(名字, 类型, 素材, 入点, 时长, 章节, 字幕)`，
+改时间轴只改这一张表；`marks.json` 是录制时记下的场景时间。
 
-`music.py` 用 numpy 从振荡器合成，没有任何采样或第三方素材：
+## 说明
 
-- 84 BPM，Am9 → Fmaj7 → Cmaj7 → G6 循环，每和弦两小节
-- 声部：pad（三层失谐锯齿 + 高八度微光）、拨弦琶音（三角波+三次谐波）、
-  根音 sub bass、轻 kick / 闭镲（22.5 s 进入）、两处噪声 riser（22.3 s / 55.2 s）
-- 混响是手写的 Schroeder（4 梳状 + 2 全通），不是卷积
-- 母带在 ffmpeg 里：`highpass 38 → bass -2dB@300 → treble +4dB@2.8k →
-  loudnorm -18 LUFS → 淡入淡出`
-- 最终混音约 -19.7 dB 均值 / -4.5 dB 峰值，不会压过讲解
-
-`record-take.mjs` 会把每个场景开始的秒数写进 `marks.json`，`build.py` 用它定位
-字幕时间轴——改场景顺序只要改这两个文件，不用手算时间。
-
-## 结构
-
-| 时间 | 内容 |
-|---|---|
-| 0:00 | 片头：DSIX 1.0 AMETHYST + 假的终端窗口 |
-| 0:06 | 启动、motd、`uname -a`、`neofetch` |
-| 0:17 | `sleep 60 \| cat &`、`ps`、`^Z`、`jobs` |
-| 0:30 | `vi` 里打中文、`:wq`、`cat` |
-| 0:43 | 中文文件名、二进制文件、`tar`、`cal 9 1752`、串口标签 |
-| 1:01 | 新建 tty2、`cd /tmp`、切回 tty1 `pwd`、`ps` 看到两个 shell |
-| 1:14 | 片尾：网址与 "不是虚拟机，没有系统镜像" |
-
-## 注意
-
-- 录制时把终端字号设成 24（`__term.options.fontSize`），1080p 下才看得清
-- 多虚拟终端默认是隐藏的，录制脚本用 `?consoles=1` 打开
-- 背景音乐是 ffmpeg 用正弦波合成的（A 大三和弦 → 升 F 小和弦），无版权问题
-- 片尾/片头的背景图和字体都是本仓库生成/系统自带的 Noto Sans CJK
+- 配乐是用户提供的现成曲目（Portal 2 OST）。发布到 B 站时可能被 Content ID 识别，
+  视用途可能需要静音或替换——替换只需改 `make-film.py` 里的 `MUSIC` 常量。
+- 画面里的终端字号是 24，录制时临时调大，1080p 下才看得清。
+- 多虚拟终端默认隐藏，录制脚本用 `?consoles=1` 打开。

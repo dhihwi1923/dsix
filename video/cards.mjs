@@ -1,9 +1,12 @@
 // Render the title and end cards as 1920x1080 PNGs with Chromium.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+let REV = 'local';
+try { REV = execSync('git -C ' + here + ' rev-parse --short HEAD').toString().trim(); } catch (e) {}
 const out = path.resolve(here, 'cards');
 
 const SHARED = `
@@ -94,7 +97,7 @@ function titleCard() {
     <div class="term">
       <div class="bar"><i></i><i></i><i></i><span>tty1 — DSIX</span></div>
       <pre><span class="g">$</span> uname -a
-DSIX browsix 1.0-amethyst-8f3a1c2 <span class="d">…</span> wasm/js DSIX
+DSIX browsix 1.0-amethyst-${REV} <span class="d">…</span> wasm/js DSIX
 <span class="g">$</span> neofetch
 <span class="p">OS</span>: DSIX 1.0 (Amethyst)
 <span class="p">Shell</span>: /bin/sh (dash)
