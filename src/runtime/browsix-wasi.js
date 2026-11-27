@@ -421,8 +421,10 @@
 	var initDone = false;
 	var runtimeReady = false;
 
+	var started = false;
 	function maybeStart() {
-		if (!initDone || !runtimeReady) return;
+		if (started || !initDone || !runtimeReady) return;
+		started = true;
 		var M = global.Module;
 		try {
 			if (typeof global.__browsix_run === 'function') {
