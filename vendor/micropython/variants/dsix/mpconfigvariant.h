@@ -33,6 +33,8 @@
 #define MICROPY_NLR_SETJMP (1)
 
 #define MICROPY_PY_SYS_PLATFORM "dsix"
+// the first line of the REPL; the default would print the compiler
+#define MICROPY_BANNER_MACHINE "wasm32 (dsix)"
 #define MICROPY_PY_SYS_PATH_DEFAULT ".:~/.micropython/lib:/usr/lib/micropython"
 
 // shared/readline keeps its history in a port root pointer; the unix port
