@@ -56,6 +56,22 @@ rename mkdir rmdir dup dup3 pipe2 ioctl wait4 llseek stat64 lstat64
 fstat64 getdents64 fcntl64 getcwd rt_sigaction exit_group
 ```
 
+MicroPython 之后又补了三个 WASI 导入和三个 DSIX 扩展：
+
+| 导入 | 作用 |
+|---|---|
+| `fd_sync` | 空操作（写穿） |
+| `path_rename` | `rename(2)`，内核已有 |
+| `path_readlink` | `readlink(2)`，同步 trap 89 |
+| `dsix_tty_raw` | 终端行规程（原始/正常），WASI 没有 ioctl |
+| `dsix_getcwd` | 拿内核的当前目录，wasi-libc 只会返回 `"/"` |
+| `dsix_chdir` | 改当前目录 |
+
+另外宿主对所有路径做了一次「先 cwd、后根」的解析：wasi-libc 会先把
+`open("x")` 用 `getcwd()` 变成绝对路径再按 preopen 拆，而它自己的 cwd
+永远是 `/`，所以相对路径过去会落到根目录。现在相对名优先按内核的 cwd
+解析，`ENOENT` 再退回根目录，两种写法都能用。
+
 ### 明确不支持
 
 | 缺什么 | 表现 |
@@ -64,7 +80,7 @@ fstat64 getdents64 fcntl64 getcwd rt_sigaction exit_group
 | 线程（`pthread`） | 没有 threads sysroot |
 | `socket` / 网络 | 没有同步 socket 通道 |
 | `mmap` | 没有 |
-| **`opendir` / `readdir`** | **宿主没实现 `fd_readdir`**，`cc` 会在编译期直接报错 |
+| ~~`opendir` / `readdir`~~ | 已实现 `fd_readdir`（2026 年补的） |
 | `symlink` / `chmod` / `chown` / `truncate` | 内核没实现 |
 | `signal` / `sigaction` | 基本无效 |
 | `select` / `poll` | `poll_oneoff` 是空壳（不睡眠） |

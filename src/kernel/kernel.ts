@@ -12,7 +12,7 @@ import * as constants from './constants';
 import { now } from './ipc';
 import { Pipe, PipeFile, isPipe } from './pipe';
 import { SocketFile, isSocket } from './socket';
-import { DirFile, RegularFile, NullFile, resolve } from './file';
+import { DirFile, RegularFile, NullFile, RandomFile, resolve } from './file';
 import { ProcTtyFile, isProcTtyPath, writeProcStat } from './procfs';
 import { writeStat } from './vfs';
 import { ProcPsFile, ProcKillFile, isProcInfoPath } from './procinfo';
@@ -434,7 +434,7 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 			});
 		},
 		54: (fd: number, op: number, argp: number, len: number): void => { // ioctl
-			sys.ioctl(task, fd, op, argp, len, (err: number, data?: Uint8Array) => {
+			sys.ioctl(task, fd, op, argp, len, undefined, (err: number, data?: Uint8Array) => {
 				if (data && argp > 0) {
 					let dst = new Uint8Array(task.heap || task.sheap || new ArrayBuffer(0));
 					dst.set(data, argp);
@@ -444,6 +444,16 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 		},
 		64: (fd: number, op: number): void => { // getppid
 			sysret(sys.getppid(task));
+		},
+		89: (pathp: number, bufp: number, bufsize: number): void => { // readlink
+			sys.readlink(task, stringAt(pathp), (err: number, buf?: Uint8Array) => {
+				if (err)
+					return sysret(err);
+				let n = Math.min(buf ? buf.length : 0, bufsize);
+				if (n > 0)
+					task.heapu8.subarray(bufp, bufp + n).set((<Uint8Array>buf).subarray(0, n));
+				sysret(n);
+			});
 		},
 		114: (pid: number, wstatus: number, options: number, rusage: number) => { // wait4
 			sys.wait4(task, pid, options, (pid: number, wstatus?: number, rusage: any = null) => {
@@ -562,6 +572,9 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 		},
 		252: (code: number): void => { // exit_group
 			sys.exit(task, code);
+		},
+		900: (fd: number, flags: number): void => { // dsix: tty line discipline
+			sys.ttyMode(task, fd, flags, sysret);
 		},
 		330: (fd1: number, fd2: number, flags: number): void => { // dup3
 			sys.dup3(task, fd1, fd2, flags, sysret);
@@ -1498,6 +1511,13 @@ export class Syscalls {
 			return;
 		}
 
+		if (fullpath === '/dev/random' || fullpath === '/dev/urandom') {
+			f = new RandomFile();
+			let n = task.addFile(f);
+			cb(0, n);
+			return;
+		}
+
 		// directories the kernel owns (/dev, /proc, /proc/tty): listing
 		// them must not fail just because they are not on disk
 		if (isSyntheticDir(fullpath)) {
@@ -1828,6 +1848,22 @@ export class Syscalls {
 	// ENOTTY like a real kernel would.  `argp`/`len` describe a
 	// buffer in the calling process that the reply is copied into
 	// (see scripts/patch-dash.mjs for the userland half).
+	/**
+	 * DSIX extension used by wasm programs: WASI has no ioctl(2), so a
+	 * program that needs a raw terminal (a REPL) asks for it here.
+	 * flags: bit0 icanon, bit1 echo, bit2 isig (1 = keep the mode).
+	 */
+	ttyMode(task: ITask, fd: number, flags: number, cb: (err: number) => void): void {
+		let f: IFile = task.files[fd];
+		if (!f)
+			return cb(-constants.EBADF);
+		if (!isTtyFile(f))
+			return cb(-ENOTTY);
+		(<TtyFile>f).tty.setModes(!!(flags & 1), !!(flags & 2), !!(flags & 4));
+		task.ttyRawMode = !(flags & 1);
+		cb(0);
+	}
+
 	ioctl(task: ITask, fd: number, request: number, argp: number, len: number,
 	      input: Uint8Array | undefined,
 	      cb: (err: number, data?: Uint8Array) => void): void {
@@ -3061,6 +3097,11 @@ export class Kernel implements IKernel {
 			c.fgPid = (c.shellPid && c.shellPid in this.tasks) ? c.shellPid : 0;
 			c.tty.fgPid = c.fgPid;
 		}
+		// a program that died while the terminal was raw must not drag
+		// that state back to the shell (but leave `stty raw` alone: that
+		// did not come through this trap)
+		if (task.ttyRawMode && !c.tty.icanon)
+			c.tty.setModes(true, true, true);
 	}
 
 	// implement kill on the Kernel because we need to adjust our
@@ -3377,6 +3418,9 @@ export class Task implements ITask {
 	pendingArgs: string[];
 	pendingEnv: Environment;
 	cwd: string; // must be absolute path
+
+	// see ITask.ttyRawMode
+	ttyRawMode: boolean = false;
 
 	waitQueue: any[] = [];
 

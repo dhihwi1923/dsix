@@ -1,0 +1,79 @@
+diff --git a/ports/unix/unix_mphal.c b/ports/unix/unix_mphal.c
+index 5f5abc2..e86c30a 100644
+--- a/ports/unix/unix_mphal.c
++++ b/ports/unix/unix_mphal.c
+@@ -43,7 +43,7 @@
+ #endif
+ #endif
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+ #include <signal.h>
+ 
+ static void sighandler(int signum) {
+@@ -73,9 +73,16 @@ static void sighandler(int signum) {
+ #endif
+ 
+ void mp_hal_set_interrupt_char(char c) {
++#if defined(__wasi__) || defined(__EMSCRIPTEN__)
++    // No signals: ^C is a byte read from the tty and turned into an
++    // exception by mp_hal_stdin_rx_chr().  The line discipline is owned
++    // by the REPL (see do_repl()), not by this function.
++    (void)c;
++    return;
++#endif
+     // configure terminal settings to (not) let ctrl-C through
+     if (c == CHAR_CTRL_C) {
+-        #ifndef _WIN32
++        #if !defined(_WIN32) && !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+         // enable signal handler
+         struct sigaction sa;
+         sa.sa_flags = 0;
+@@ -84,7 +91,7 @@ void mp_hal_set_interrupt_char(char c) {
+         sigaction(SIGINT, &sa, NULL);
+         #endif
+     } else {
+-        #ifndef _WIN32
++        #if !defined(_WIN32) && !defined(__wasi__) && !defined(__EMSCRIPTEN__)
+         // disable signal handler
+         struct sigaction sa;
+         sa.sa_flags = 0;
+@@ -97,6 +104,30 @@ void mp_hal_set_interrupt_char(char c) {
+ 
+ #if MICROPY_USE_READLINE == 1
+ 
++#if defined(__wasi__) || defined(__EMSCRIPTEN__)
++
++// ---------------------------------------------------------------- DSIX
++// WASI has no termios.  The kernel's tty has the same three bits a real
++// driver exposes, so the line editor asks for a raw terminal through one
++// trap (src/kernel/kernel.ts, syscall 900).
++#if defined(__wasi__)
++__attribute__((import_module("env"), import_name("dsix_tty_raw")))
++void dsix_tty_raw(int on);
++#else
++#include <emscripten.h>
++EM_JS(void, dsix_tty_raw, (int on), { self.__browsix_wasi.dsix_tty_raw(on); });
++#endif
++
++void mp_hal_stdio_mode_raw(void) {
++    dsix_tty_raw(1);
++}
++
++void mp_hal_stdio_mode_orig(void) {
++    dsix_tty_raw(0);
++}
++
++#else
++
+ #include <termios.h>
+ 
+ static struct termios orig_termios;
+@@ -119,6 +150,7 @@ void mp_hal_stdio_mode_orig(void) {
+     tcsetattr(0, TCSAFLUSH, &orig_termios);
+ }
+ 
++#endif
+ #endif
+ 
+ #if MICROPY_PY_OS_DUPTERM

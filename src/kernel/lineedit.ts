@@ -108,6 +108,19 @@ export class LineEditor {
 		this.histIdx = this.history.length;
 	}
 
+	/**
+	 * Detach the partially typed line.  The terminal uses this when the
+	 * line discipline changes underneath it (a program turning on raw
+	 * mode must still receive what the user already typed).
+	 */
+	takeBuffer(): string {
+		const s = this.buf;
+		this.buf = '';
+		this.cursor = 0;
+		this.drawnValid = false;
+		return s;
+	}
+
 	/** Append a command and re-point the cursor at the newest entry. */
 	pushHistory(line: string): void {
 		this.history.push(line);

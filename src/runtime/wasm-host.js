@@ -110,16 +110,61 @@
 	var dec = new TextDecoder('utf-8');
 
 	// copy a NUL-terminated string from module memory into the staging area
-	function stagePath(ptr) {
+	function stagePathAt(ptr, off) {
 		var n = 0;
-		while (heap8[ptr + n] !== 0 && n < STAGE - DATA - 1) n++;
-		s8.set(heap8.subarray(ptr, ptr + n), DATA);
-		s8[DATA + n] = 0;
-		return DATA;
+		while (heap8[ptr + n] !== 0 && n < STAGE - off - 1) n++;
+		s8.set(heap8.subarray(ptr, ptr + n), off);
+		s8[off + n] = 0;
+		return off;
+	}
+	function stagePath(ptr) { return stagePathAt(ptr, DATA); }
+
+	// ---------------------------------------------------- path resolution
+	// wasi-libc resolves every path against the preopen ("/"), so a
+	// relative name arrives here with no idea which directory the user
+	// was in.  Try it against the kernel's cwd first and fall back to
+	// root-relative, which is what a stripped "/etc/passwd" looks like.
+	var cwdCache = null;
+	function kernelCwd() {
+		if (cwdCache !== null) return cwdCache;
+		var n = syscallSync(183, DATA, 512, 0, 0, 0, 0);
+		cwdCache = (n > 0) ? dec.decode(s8.subarray(DATA, DATA + n)) : '/';
+		return cwdCache;
+	}
+
+	function stageResolved(ptr, off1, off2) {
+		if (typeof off1 !== 'number') off1 = DATA;
+		if (typeof off2 !== 'number') off2 = DATA + 2048;
+		var n = 0;
+		while (heap8[ptr + n] !== 0 && n < 1024) n++;
+		var raw = String.fromCharCode.apply(null, heap8.subarray(ptr, ptr + n));
+		if (raw.charAt(0) === '/')
+			return { first: stagePathAt(ptr, off1), second: -1 };
+		var cwd = kernelCwd();
+		var first = (cwd === '/' ? '/' : cwd + '/') + raw;
+		if (first.length > 1000) first = first.slice(0, 1000);
+		for (var i = 0; i < first.length; i++) s8[off1 + i] = first.charCodeAt(i);
+		s8[off1 + first.length] = 0;
+		s8.set(heap8.subarray(ptr, ptr + n), off2);
+		s8[off2 + n] = 0;
+		return { first: off1, second: off2 };
+	}
+
+	var ENOENT = -2;
+	function tryPath(ptr, fn) {
+		var p = stageResolved(ptr);
+		var ret = fn(p.first);
+		if (ret === ENOENT && p.second >= 0)
+			ret = fn(p.second);
+		return ret;
 	}
 
 	var argv = ['a.out'];
 	var env = {};
+	// probed before _start: wasi-libc's isatty() believes what
+	// fd_fdstat_get says, and MicroPython uses isatty(0) to decide
+	// between the REPL and reading a program from stdin
+	var stdinIsTty = false;
 
 	var wasi = {};
 
@@ -180,7 +225,7 @@
 	};
 
 	wasi.fd_fdstat_get = function (fd, out) {
-		heap8[out] = fd < 3 ? 2 : 4;
+		heap8[out] = (fd < 3 && (fd !== 0 || stdinIsTty)) ? 2 : 4;
 		heap8[out + 1] = 0;
 		setU64(out + 8, 0xffffffffffffffff);
 		setU64(out + 16, 0xffffffffffffffff);
@@ -212,7 +257,8 @@
 		var sizeLo = s8[DATA + 48] | (s8[DATA + 49] << 8) | (s8[DATA + 50] << 16) | (s8[DATA + 51] << 24);
 		setU32(out, 0); setU32(out + 4, 0);
 		setU32(out + 8, 0); setU32(out + 12, 0);
-		heap8[out + 16] = fd < 3 ? 2 : ((mode & 0o170000) === 0o040000 ? 3 : 4);
+		heap8[out + 16] = (fd < 3 && (fd !== 0 || stdinIsTty)) ? 2
+			: ((mode & 0o170000) === 0o040000 ? 3 : 4);
 		setU32(out + 24, 1);
 		setU32(out + 32, sizeLo); setU32(out + 36, 0);
 		return ESUCCESS;
@@ -221,8 +267,9 @@
 	wasi.fd_filestat_get = statToWasi;
 
 	wasi.path_filestat_get = function (dirfd, flags, pathPtr, pathLen, out) {
-		var at = stagePath(pathPtr);
-		var ret = syscallSync(195, at, DATA + 512, 0, 0, 0, 0);   // stat64
+		var ret = tryPath(pathPtr, function (at) {
+			return syscallSync(195, at, DATA + 512, 0, 0, 0, 0);   // stat64
+		});
 		if (ret < 0) return toWasi(ret);
 		var m = DATA + 512;
 		var mode = s8[m + 16] | (s8[m + 17] << 8) | (s8[m + 18] << 16) | (s8[m + 19] << 24);
@@ -237,20 +284,26 @@
 
 	wasi.path_open = function (dirfd, dirflags, pathPtr, pathLen, oflags,
 		rightsBase, rightsInherit, fdflags, outFd) {
-		var at = stagePath(pathPtr);
-		if (dirfd === PREOPEN && heap8[pathPtr] !== 0x2f) {
-			// relative to "/": the kernel resolves against our cwd, so
-			// make it absolute or it would look in the wrong place
-			s8.copyWithin(DATA + 1, DATA, DATA + 1 + 400);
-			s8[DATA] = 0x2f;
-		}
-		var flags = 0;
+		// WASI has no access mode in oflags; wasi-libc carries it in
+		// the rights, which this build passes empty.  Fall back to the
+		// only sound inference: an open that creates, truncates or
+		// appends is a write.
+		var rb = (typeof rightsBase === 'bigint')
+			? Number(rightsBase & 0xffffffffn)
+			: (rightsBase | 0);
+		var read = (rb & 2) !== 0;      // RIGHTS_FD_READ
+		var write = (rb & 64) !== 0;    // RIGHTS_FD_WRITE
+		var flags = write ? (read ? 2 : 1) : 0;
 		if (oflags & 1) flags |= 64;
 		if (oflags & 2) flags |= 65536;
 		if (oflags & 4) flags |= 128;
 		if (oflags & 8) flags |= 512;
 		if (fdflags & 1) flags |= 1024;
-		var ret = syscallSync(5, at, flags, 0o666, 0, 0, 0);
+		if ((flags & 3) === 0 && (flags & (64 | 512 | 1024)))
+			flags |= 1;
+		var ret = tryPath(pathPtr, function (at) {
+			return syscallSync(5, at, flags, 0o666, 0, 0, 0);
+		});
 		if (ret < 0) return toWasi(ret);
 		setU32(outFd, ret);
 		return ESUCCESS;
@@ -310,13 +363,42 @@
 	};
 
 	wasi.path_unlink_file = function (dirfd, ptr, len) {
-		return toWasi(syscallSync(10, stagePath(ptr), 0, 0, 0, 0, 0));
+		return toWasi(tryPath(ptr, function (at) {
+			return syscallSync(10, at, 0, 0, 0, 0, 0);
+		}));
 	};
 	wasi.path_create_directory = function (dirfd, ptr, len) {
-		return toWasi(syscallSync(39, stagePath(ptr), 0o777, 0, 0, 0, 0));
+		return toWasi(tryPath(ptr, function (at) {
+			return syscallSync(39, at, 0o777, 0, 0, 0, 0);
+		}));
 	};
 	wasi.path_remove_directory = function (dirfd, ptr, len) {
-		return toWasi(syscallSync(40, stagePath(ptr), 0, 0, 0, 0, 0));
+		return toWasi(tryPath(ptr, function (at) {
+			return syscallSync(40, at, 0, 0, 0, 0, 0);
+		}));
+	};
+
+	wasi.fd_sync = function (fd) { return ESUCCESS; };
+
+	wasi.path_rename = function (oldFd, oldPtr, oldLen, newFd, newPtr, newLen) {
+		var a = stageResolved(oldPtr, DATA, DATA + 1024);
+		var b = stageResolved(newPtr, DATA + 2048, DATA + 3072);
+		var ret = syscallSync(38, a.first, b.first, 0, 0, 0, 0);
+		if (ret === ENOENT && a.second >= 0 && b.second >= 0)
+			ret = syscallSync(38, a.second, b.second, 0, 0, 0, 0);
+		return toWasi(ret);
+	};
+
+	wasi.path_readlink = function (dirfd, pathPtr, bufPtr, bufLen, outPtr) {
+		var room = STAGE - DATA - 2048;
+		if (bufLen > room) bufLen = room;
+		var ret = tryPath(pathPtr, function (at) {
+			return syscallSync(89, at, DATA + 2048, bufLen, 0, 0, 0);
+		});
+		if (ret < 0) return toWasi(ret);
+		for (var i = 0; i < ret; i++) heap8[bufPtr + i] = s8[DATA + 2048 + i];
+		setU32(outPtr, ret);
+		return ESUCCESS;
 	};
 
 	wasi.args_sizes_get = function (argcPtr, bufSizePtr) {
@@ -425,11 +507,34 @@
 		instance = new WebAssembly.Instance(mod, {
 			env: {
 				abort: function () { syscallSync(252, 134, 0, 0, 0, 0, 0); },
+				// DSIX extension: WASI has no ioctl, so raw mode is a trap.
+				// 7 = keep icanon+echo+isig, 0 = raw.
+				dsix_tty_raw: function (on) {
+					syscallSync(900, 0, on ? 0 : 7, 0, 0, 0, 0);
+				},
+				// wasi-libc has no cwd; the kernel does
+				dsix_getcwd: function (ptr, size) {
+					refresh();
+					var n = syscallSync(183, DATA, 512, 0, 0, 0, 0);
+					if (global.__MP_DEBUG) console.log('[host] getcwd -> ' + n + ' ' + JSON.stringify(String.fromCharCode.apply(null, s8.subarray(DATA, DATA + Math.max(0, n)))));
+					if (n < 0) return n;
+					if (n >= size) return -34; /* ERANGE */
+					for (var i = 0; i < n; i++) heap8[ptr + i] = s8[DATA + i];
+					heap8[ptr + n] = 0;
+					return 0;
+				},
+				dsix_chdir: function (ptr) {
+					refresh();
+					cwdCache = null;
+					return syscallSync(12, stagePath(ptr), 0, 0, 0, 0, 0);
+				},
 			},
 			wasi_snapshot_preview1: wasi,
 		});
 		memory = instance.exports.memory;
 		refresh();
+		// TCGETS on fd 0: the kernel answers only for a real terminal
+		stdinIsTty = syscallSync(54, 0, 0x5401, DATA, 60, 0, 0) === 0;
 		// fd 3 is our preopened directory in WASI's numbering, but the
 		// kernel hands out 3 to the first open().  Park a /dev/null there
 		// so real files start at 4 and the two never collide.

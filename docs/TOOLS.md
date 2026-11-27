@@ -38,6 +38,13 @@
 
 `uname` · `hostname` · `uptime` · `neofetch` · `free` · `nproc` · `id` · `whoami` · `groups` · `logname` · `env` · `printenv` · `date` · `cal` · `banner` · `clear` · `reset` · `stty` · `tty` · `sh` · `login` · `passwd` · `su` · `help` · `awk` · `wget` · `curl` · `ascii`
 
+## 语言
+
+`python` · `mpy` · `micropython`（都是同一个 MicroPython 1.26.1 wasm）
+
+`python -c "..."` · `python FILE` · 「无参数」进 REPL（行编辑 / 历史 / `^C` / `^D`）
+
+
 `neofetch` 的信息全部来自内核自己的 `/proc`（version/uptime/meminfo/cpuinfo）和 `/usr/bin` 的条目数。
 
 ## 设备

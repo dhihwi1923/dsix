@@ -273,6 +273,64 @@ export class DirFile implements IFile {
 	}
 }
 
+/**
+ * /dev/random and /dev/urandom: reads return fresh bytes from the
+ * platform CSPRNG.  Nothing here blocks (there is no entropy pool to
+ * wait on), so both names behave the same.
+ */
+export class RandomFile implements IFile {
+	fd: number;
+	pos: number = 0;
+	refCount: number = 1;
+
+	read(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
+		let n = buf.length || 0;
+		let bytes = new Uint8Array(n);
+		let g: any = typeof globalThis !== 'undefined' ? globalThis : {};
+		let c = g.crypto || g.msCrypto;
+		if (c && c.getRandomValues) {
+			for (let i = 0; i < n; i += 65536)
+				c.getRandomValues(bytes.subarray(i, Math.min(n, i + 65536)));
+		}
+		// The bundled Buffer is a Uint8Array in practice, but its
+		// indexed writes have been unreliable in this system; going
+		// through write(..., 'binary') is the one path the shim itself
+		// implements, so use it first.
+		let s = '';
+		for (let i = 0; i < n; i++)
+			s += String.fromCharCode(bytes[i]);
+		let ok = false;
+		try {
+			ok = (buf.write(s, 0, n, 'binary') === n);
+		} catch (e) { ok = false; }
+		if (!ok) {
+			for (let i = 0; i < n; i++) {
+				try { buf[i] = bytes[i]; } catch (e) { }
+			}
+		}
+		cb(null, n);
+	}
+
+	write(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
+		cb(null, buf.length || 0);
+	}
+
+	stat(cb: (err: any, stats: any) => void): void {
+		cb(null, new Stats(FileType.FILE, 0, 0o020666));
+	}
+
+	readdir(cb: (err: any, files: string[]) => void): void {
+		setTimeout(cb, 0, -20 /* ENOTDIR */, []);
+	}
+
+	llseek(offhi: number, offlo: number, whence: number, cb: (err: number, off: number) => void): void {
+		cb(0, 0);
+	}
+
+	ref(): void { this.refCount++; }
+	unref(): void { this.refCount--; }
+}
+
 export class NullFile implements IFile {
 	fd:       number;
 	pos:      number;

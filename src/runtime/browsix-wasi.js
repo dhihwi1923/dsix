@@ -396,6 +396,23 @@
 		return 0;
 	};
 
+	wasi.fd_sync = function () { return ESUCCESS; };
+
+	// readlink into the module's own buffer: the heap is shared, so the
+	// kernel can write straight into it
+	wasi.path_readlink = function (dirfd, pathPtr, bufPtr, bufLen, outPtr) {
+		var ret = syscallSync(89, pathPtr, bufPtr, bufLen, 0, 0, 0);
+		if (ret < 0) return toWasi(ret);
+		writeU32(outPtr, ret);
+		return ESUCCESS;
+	};
+
+	// DSIX extension: the line discipline (7 = cooked, 0 = raw)
+	wasi.dsix_tty_raw = function (on) {
+		syscallSync(900, 0, on ? 0 : 7, 0, 0, 0, 0);
+		return 0;
+	};
+
 	global.__browsix_wasi = wasi;
 
 	// ------------------------------------------------------------ startup
@@ -408,6 +425,12 @@
 		if (!initDone || !runtimeReady) return;
 		var M = global.Module;
 		try {
+			if (typeof global.__browsix_run === 'function') {
+				// WASI command build (MicroPython): it runs itself and
+				// exits through proc_exit
+				global.__browsix_run(argv);
+				return;
+			}
 			if (!M || typeof M._main !== 'function')
 				return;                    // not ready yet
 			// argv lives in the reserve area, outside the module's heap

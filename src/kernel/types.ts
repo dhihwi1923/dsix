@@ -76,6 +76,9 @@ export interface ITask {
 	env: Environment;
 	cwd: string;
 	priority: number;
+	// set when a program put the terminal in raw mode through the DSIX
+	// trap, so its exit can put it back (a plain `stty raw` must not)
+	ttyRawMode?: boolean;
 
 	personality(kind: number, sab: SharedArrayBuffer, off: number, cb: (err: any) => void): void;
 	exec(filename: string, args: string[], env: Environment, cb: (err: any, pid: number) => void): void;

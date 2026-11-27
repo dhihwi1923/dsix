@@ -255,6 +255,17 @@ for (const f of fs.readdirSync(path.join(root, 'web'))) {
   fs.cpSync(path.join(root, 'web', f), path.join(dist, f), { recursive: true });
 }
 
+// MicroPython, when its source tree and a toolchain are available.  It
+// installs itself into dist/fs/usr/bin, so it must run before the pack.
+if (fs.existsSync(path.join(root, 'upstream/micropython'))) {
+  try {
+    execFileSync(process.execPath, [path.join(root, 'scripts/build-micropython.mjs'), '--no-pack'],
+      { stdio: 'inherit' });
+  } catch (e) {
+    log('micropython skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+  }
+}
+
 // pack the image for the front-end: one .data file, no extensionless
 // files in the upload, and no per-file XHR
 const packed = packFs(dist);

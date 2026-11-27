@@ -65,6 +65,11 @@ var SECTIONS = [
 		['caps', 'what this page can and cannot do'],
 		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
 	]],
+	['programming', [
+		['python / mpy [FILE]', 'MicroPython 1.26 (wasm): -c CMD, script, or REPL'],
+		['micropython-w -c CMD', 'the same interpreter, explicit binary name'],
+		['gcc / cc / cc-js', 'on the host only: compile C into the image'],
+	]],
 	['keyboard', [
 		['Tab', 'complete commands and paths'],
 		['Up / Down', 'history (persisted)'],

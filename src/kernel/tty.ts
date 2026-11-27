@@ -309,6 +309,35 @@ export class Tty {
 			this.editor.reset();
 	}
 
+	/**
+	 * Set the line discipline.  This is what a real `tcsetattr` would
+	 * do: icanon/echo/isig are the three bits programs actually fight
+	 * over.  WASI has no ioctl, so wasm programs reach this through a
+	 * small DSIX trap instead.
+	 */
+	setModes(icanon: boolean, echo: boolean, isig: boolean): void {
+		this.isig = isig;
+		if (this.icanon === icanon && this.echo === echo)
+			return;
+		// going raw with characters already typed ahead: the editor owns
+		// them, and the new reader has to see them or the first key after
+		// every command would vanish
+		let pending = '';
+		if (this.icanon && !icanon && this.editor)
+			pending = this.editor.takeBuffer();
+		this.icanon = icanon;
+		this.echo = echo;
+		if (pending.length) {
+			let raw = utf8ToBytes(pending);
+			this.queue.push(new Buffer(raw));
+			this.queuedBytes += raw.length;
+		}
+		if (icanon && this.editor)
+			this.editor.reset();
+		if (!icanon)
+			this.releaseReader();
+	}
+
 	/** The editor accepted a line: hand it to the reader. */
 	submitEditedLine(line: string): void {
 		let raw = utf8ToBytes(line);
@@ -338,6 +367,10 @@ export class Tty {
 			bytes = utf8ToBytes(data);
 		else
 			bytes = Array.prototype.slice.call(data);
+
+		dbg('input ' + bytes.length + ' byte(s) ' + JSON.stringify(bytes) +
+			' icanon=' + this.icanon + ' echo=' + this.echo +
+			' readers=' + this.readers.length + ' queued=' + this.queuedBytes);
 
 		if (this.editing()) {
 			// the editor works on characters, the tty on bytes

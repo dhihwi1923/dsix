@@ -1,0 +1,25 @@
+# DSIX (Emscripten / wasm2js) variant: same Python, JavaScript output.
+
+EMSDK ?= /home/server/dsh-workspace/toolchain/emsdk
+CC = $(EMSDK)/upstream/emscripten/emcc
+LD = $(EMSDK)/upstream/emscripten/emcc
+
+FROZEN_MANIFEST ?=
+
+MICROPY_PY_THREAD = 0
+MICROPY_PY_FFI = 0
+MICROPY_PY_SOCKET = 0
+MICROPY_PY_SSL = 0
+MICROPY_PY_TERMIOS = 0
+MICROPY_PY_JNI = 0
+MICROPY_PY_BLUETOOTH = 0
+MICROPY_PY_BTREE = 0
+MICROPY_USE_READLINE = 1
+
+CFLAGS_EXTRA += -Wno-error -Wno-unused-command-line-argument
+LDFLAGS_EXTRA += -sWASM=0 -sPURE_WASI=1 -sSUPPORT_LONGJMP=1 -sINVOKE_RUN=0 -sALLOW_MEMORY_GROWTH=0 -sENVIRONMENT=worker
+LDFLAGS_EXTRA += -sEXPORTED_FUNCTIONS=_fflush
+LDFLAGS_EXTRA += -sINITIAL_MEMORY=16777216 -sSTACK_SIZE=1048576
+
+LIBPTHREAD =
+LIBS = -lm

@@ -70,6 +70,9 @@ export const knownImports = new Set([
 	'path_remove_directory', 'path_filestat_get', 'fd_filestat_get',
 	'clock_time_get', 'clock_res_get', 'random_get', 'proc_exit',
 	'sched_yield', 'poll_oneoff',
+	// added for MicroPython
+	'fd_sync', 'path_rename', 'path_readlink', 'dsix_tty_raw',
+	'dsix_getcwd', 'dsix_chdir',
 ]);
 
 export function buildWasmPrograms(outDir, log = () => {}) {

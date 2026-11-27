@@ -28,6 +28,7 @@ const suites = [
   ['audit-shell', 'sh 能力审计（27 项）'],
   ['encoding',    '编码与归档：中文输入/vi/tar/二进制'],
   ['consoles',    '虚拟控制台：新建/独立/关闭标签页'],
+  ['micropython', 'MicroPython：脚本 / REPL / 终端状态'],
   ['toy',         '上传产物：/toy/<slug>/ 下无 COOP/COEP 也能跑'],
 ];
 
@@ -42,7 +43,7 @@ const fast = args.includes('--fast');
 const jobs = jobsValue ? Math.max(1, parseInt(jobsValue, 10) || 1) : 2;
 
 // the suites that catch most regressions, for a quick loop (~4 min)
-const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'toy']);
+const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'toy']);
 
 const selected = suites.filter(([name]) =>
   (only ? name === only : true) && (!fast || FAST.has(name)));

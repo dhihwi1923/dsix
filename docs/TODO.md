@@ -5,7 +5,7 @@
 ## 0. 一分钟状态
 
 - 仓库：`/home/server/dsh-workspace/browsix-posix`，最新提交见 `git log -1`
-- 系统：浏览器里的 POSIX（JS 内核 + dash + 109 个本地程序），**24 个测试套件全绿**
+- 系统：浏览器里的 POSIX（JS 内核 + dash + 109 个本地程序），**27 个测试套件全绿**
 - 双终端：标签栏「串口 ttyS0」（只读内核日志）+「终端 tty1」（交互）
 - 提示符：root `#`，普通用户 `$`（按账号设 PS1，不看 `getuid()`——浏览器里那个永远是 0）
 - 参赛形态：B 站 TOY 平台（`/toy/<slug>/` 子路径、严格上传规则）**或** 自有站点 `br.dhihwi1923.qzz.io`（有 COOP/COEP，完整功能）
@@ -22,6 +22,8 @@ npm run test:all       # 全部 24 个套件，~4 分钟（2 路并行）
 npm run cc -- x.c      # 编 C → wasi-sdk 真 wasm（需要 SAB）
 npm run cc-js -- x.c   # 编 C → Emscripten wasm2js（也需要 SAB）
 npm run pack:toy       # 只重新打包提交物
+node scripts/fetch-micropython.mjs   # 拉 MicroPython 1.26.1（upstream/ 不入库）
+node scripts/build-micropython.mjs   # 编 micropython-w（npm run build 会自动调）
 ```
 
 页面参数：`?user=NAME` 自动登录并跳过落地页；`?skip=1` 只跳过落地页。
@@ -58,6 +60,26 @@ npm run pack:toy       # 只重新打包提交物
 - `wc -c` 真正数字节；`od` / `xxd` 以二进制读文件（`xxd -r` 也以二进制写）
 - `tar`：ustar + GNU 长文件名，`-cf/-tf/-xf`、`-C`、stdin/stdout，二进制 round-trip
   用 md5 验证过（`test/encoding.mjs`）
+
+## 2.6 MicroPython（今晚做完的）
+
+`python` / `mpy` / `micropython` 都是 `micropython-w`（wasm，453 KB）；
+`micropython`、`python`、`mpy` 是三行 shell 脚本，因为这个 dash 的 `exec`
+跑不了 wasm 程序（进程会丢）。
+
+- 端口：`ports/unix` + `variants/dsix`（wasi-sdk），补丁只有一个文件
+  `unix_mphal.c`（去掉 sigaction，`mp_hal_stdio_mode_raw/orig` 改成 trap 900）
+- 关键坑：wasm 的 `setjmp` 需要 `-mllvm -wasm-enable-sjlj -fwasm-exceptions -lsetjmp`
+- 顺带修掉的系统级问题（**所有 wasm 程序都受益**）：
+  - 相对路径：wasi-libc 的 `getcwd()` 永远是 `/`，相对路径全落到根目录。现在宿主
+    「先 cwd、后根」解析，`open("x")` 可以用
+  - `path_open` 的访问模式：wasi-libc 传的 rights 是 0，`O_CREAT|O_TRUNC` 会在内核
+    报 "Unknown file open flag: 576"。现在按 oflags 推断写权限
+  - `/dev/random`、`/dev/urandom`：新设备，`import random` 需要
+  - 同步 trap 的 `ioctl` 少传了一个参数（`cb is not a function`），从来没被走过
+- 已知限制：`^C` 能取消当前输入行，但**打不断正在执行的循环**（wasm 收不到信号）；
+  `os.getcwd()` 返回 `""`（MicroPython 的 vfs_posix 把启动目录当成 `/`）
+- JS 构建（`--js`）：能编译能链接，Emscripten 运行时启动即断言失败，**没做完**
 
 ## 3. 待办
 

@@ -5,6 +5,25 @@
 
 ---
 
+### Python
+
+`python` / `mpy` / `micropython` 是 **MicroPython 1.26.1 编译成的 wasm**，
+453 KB，跑在内核的 WASI 通道上：
+
+```
+$ python -c "print(1/2, 2**100)"
+0.5 1267650600228229401496703205376
+$ python
+MicroPython v1.26.1 on 2026-11-27; dsix with wasm32
+>>> import os; os.listdir('/etc')
+['dsix-caps', 'dsix-release', 'hostname', 'motd', 'passwd', 'shadow']
+```
+
+不是 JS 模拟：浮点、大整数、递归、异常、`json`/`re`/`time`/`random`/`struct`、
+文件读写、管道重定向都是解释器自己在跑。REPL 的行编辑和历史由 MicroPython
+自己做（终端进 raw 模式），`^C` 取消当前行，`^D` 退出。
+细节、坑和「还差什么」在 [docs/MICROPYTHON.md](docs/MICROPYTHON.md)。
+
 ### ^C 与登录进程
 
 `^C` 只打断**前台**读者。之前连后台的 `login` 一起 EINTR，browser-node 把它
