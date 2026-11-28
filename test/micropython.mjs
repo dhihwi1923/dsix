@@ -86,6 +86,14 @@ await run('micropython-w -c "raise SystemExit(3)"');
 await run('echo rc=$?');
 check(await wait(/rc=3/, 8000), 'exit status is propagated');
 
+// ^C also stops a script that is stuck in a loop
+await page.keyboard.type('micropython-w -c "while 1: pass"', { delay: 3 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(1500);
+await page.keyboard.press('Control+C');
+check(await wait(/KeyboardInterrupt[\s\S]*\n[$#] /, 15000),
+  '^C kills a script stuck in a loop (traceback, then the shell prompt)');
+
 // ---- REPL --------------------------------------------------------------
 await page.keyboard.type('micropython-w', { delay: 5 });
 await page.keyboard.press('Enter');
@@ -105,6 +113,18 @@ await page.keyboard.type('123x', { delay: 30 });
 await page.keyboard.press('Backspace');
 await page.keyboard.press('Enter');
 check(await wait(/\n123\s*\n/, 10000), 'backspace edits the line');
+
+// ^C interrupts a running loop: the kernel holds the interrupt until the
+// interpreter asks for it (it cannot deliver a signal to wasm)
+await page.keyboard.type('while 1: pass', { delay: 20 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(300);
+await page.keyboard.press('Enter');          // blank line starts the block
+await page.waitForTimeout(1200);
+check(await wait(/^>>> while 1: pass$/m, 5000), 'an infinite loop is running');
+await page.keyboard.press('Control+C');
+check(await wait(/KeyboardInterrupt/, 8000), '^C interrupts the loop');
+check(await wait(/>>> $/m, 8000), 'the REPL survives a KeyboardInterrupt');
 
 // ^C cancels the line and prints a fresh prompt
 await page.keyboard.type('nonsense', { delay: 20 });

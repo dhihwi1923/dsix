@@ -8,7 +8,7 @@ the Unix port run — with the kernel's filesystem and terminal behind it.
 $ python -c "print(1/2, 2**100)"
 0.5 1267650600228229401496703205376
 $ python
-MicroPython v1.26.1 on 2026-11-27; dsix with wasm32
+MicroPython v1.26.1 on 2026-11-28; wasm32 (dsix)
 >>> [i*i for i in range(5)]
 [0, 1, 4, 9, 16]
 ```
@@ -36,10 +36,12 @@ node scripts/build-micropython.mjs --wasm   # only the wasm build
 node scripts/build-micropython.mjs --js     # only the (WIP) JavaScript build
 ```
 
-The wasm artifact is **453 KB** after `llvm-strip` (was 2 MB with debug
-info).  It is installed as `micropython-w`; `micropython`, `python` and
-`mpy` are three-line shell scripts that run it, because this dash build
-cannot `exec` a WebAssembly program (it loses the process).
+The wasm artifact is **454 KB** after `llvm-strip` (was 2 MB with debug
+info).  It is installed as `micropython-w`, and `micropython`, `python`
+and `mpy` are **copies** of the same file.  Wrappers would be smaller, but
+this dash cannot `exec` a wasm program, so a wrapper would be a second
+process in the foreground group and `^C` would kill it instead of reaching
+the interpreter.
 
 ## The port
 
@@ -103,7 +105,7 @@ matches the preopen.
 |---|---|
 | `python -c "..."` | one-liner |
 | `python script.py` | runs a file; `sys.path[0]` is the script's directory |
-| `python` | REPL: line editing, history, `^C` cancels the line, `^D` exits |
+| `python` | REPL: line editing, history, `^C` interrupts, `^D` exits |
 | `python -i script.py` | run, then stay in the REPL |
 | `... \| wc -l`, `> file`, `< file` | ordinary shell plumbing |
 
@@ -111,19 +113,49 @@ The REPL puts the terminal in raw mode through trap 900 and puts it back
 when it returns; the kernel also restores the line discipline if the
 process dies in raw mode, so a crash cannot leave the shell without echo.
 
-### Limits
+### `^C`
 
-* **`^C` does not interrupt a running loop.**  While Python executes, the
-  terminal is cooked and `^C` is a signal, not a byte — and a wasm module
-  cannot take a signal.  `^C` cancels the line you are *typing*, which is
-  the common case; to stop `while True: pass` you have to kill the process
-  from another console.  Making this work needs a periodic check the host
-  can set from outside, i.e. a small patch to the VM loop.
+A wasm module cannot receive a signal, so `^C` is not delivered — it is
+*held*.  The path is:
+
+1. the tty is cooked while a program executes, so the kernel sees `^C` and
+   signals the foreground group as usual; for a wasm task it also sets
+   `pendingSigint` on the process;
+2. MicroPython's VM loop runs `MICROPY_VM_HOOK_LOOP` on every branch, and
+   the port's hook asks the kernel (`dsix_interrupt`, trap 901) every 65536
+   jumps — about 7000 times a second, one syscall measures in microseconds;
+3. if the answer is "yes", `mp_sched_keyboard_interrupt()` raises
+   `KeyboardInterrupt` at the next bytecode, exactly like a bare-metal port.
+
+Telling the kernel "I took it" (the trap clears the flag) is what suppresses
+the 300–400 ms fallback that kills processes ignoring `SIGINT` — the same
+fallback that keeps `^C` working for ordinary C tools.  A blocked
+`input()`/`readline()` is interrupted the same way: the kernel interrupts
+the pending read, the read wrapper in `unix_mphal.c` turns `EINTR` plus a
+pending interrupt into `CHAR_CTRL_C`, and `input()` raises.
+
+```
+>>> while 1: pass
+...
+^C
+Traceback (most recent call last):
+  File "<stdin>", line 1, in <module>
+KeyboardInterrupt:
+>>>
+```
+
+The process survives (`ps` shows it still running), the shell is untouched,
+and a script killed this way exits with a traceback.
+
+### Limits
 * **`os.getcwd()` returns `""`.**  MicroPython's `vfs_posix` treats the
   directory it was started in as `/` and strips that prefix.  `os.chdir()`
   and relative opens do work; only the string is odd.
 * **No `select`, `socket`, `ssl`, `threading`, `ffi`.**  WASI has none of
   them.
+* **`^C` is polled, not asynchronous**: a single bytecode that runs for
+  longer than a few milliseconds without a branch (`sum(range(10**8))`)
+  cannot be interrupted until it reaches one.
 * **The sandbox build (no `SharedArrayBuffer`) cannot run it.**  Same
   restriction as every other C/wasm tool.
 

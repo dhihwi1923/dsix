@@ -8,7 +8,7 @@
 ### Python
 
 `python` / `mpy` / `micropython` 是 **MicroPython 1.26.1 编译成的 wasm**，
-453 KB，跑在内核的 WASI 通道上：
+454 KB，跑在内核的 WASI 通道上：
 
 ```
 $ python -c "print(1/2, 2**100)"
@@ -21,7 +21,22 @@ MicroPython v1.26.1 on 2026-11-27; dsix with wasm32
 
 不是 JS 模拟：浮点、大整数、递归、异常、`json`/`re`/`time`/`random`/`struct`、
 文件读写、管道重定向都是解释器自己在跑。REPL 的行编辑和历史由 MicroPython
-自己做（终端进 raw 模式），`^C` 取消当前行，`^D` 退出。
+自己做（终端进 raw 模式），`^D` 退出。
+
+`^C` 能打断**正在跑的循环**——wasm 收不到信号，所以内核把中断「存着」，
+解释器每 65536 次跳转问一次内核（trap 901），拿到就抛 `KeyboardInterrupt`：
+
+```
+>>> while 1: pass
+...
+^C
+Traceback (most recent call last):
+  File "<stdin>", line 1, in <module>
+KeyboardInterrupt:
+>>>
+```
+
+进程还活着，shell 不受影响；卡在 `input()` 里也能打断。
 细节、坑和「还差什么」在 [docs/MICROPYTHON.md](docs/MICROPYTHON.md)。
 
 ### ^C 与登录进程

@@ -576,6 +576,13 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 		900: (fd: number, flags: number): void => { // dsix: tty line discipline
 			sys.ttyMode(task, fd, flags, sysret);
 		},
+		901: (): void => { // dsix: take a pending ^C
+			let had = task.pendingSigint ? 1 : 0;
+			task.pendingSigint = false;
+			if (had)
+				task.sigintAck = true;
+			sysret(had);
+		},
 		330: (fd1: number, fd2: number, flags: number): void => { // dup3
 			sys.dup3(task, fd1, fd2, flags, sysret);
 		},
@@ -2420,6 +2427,8 @@ export class Kernel implements IKernel {
 					continue;
 				if (t.state === TaskState.Zombie || t.state === TaskState.Stopped)
 					continue;
+				if (sig === constants.SIGINT && t.sigintAck)
+					continue;    // it took the interrupt itself
 				this.exit(t, -sig);
 			}
 		}, 400);
@@ -2515,6 +2524,10 @@ export class Kernel implements IKernel {
 			return;
 		}
 
+		if (sig === constants.SIGINT) {
+			task.pendingSigint = true;
+			task.sigintAck = false;
+		}
 		task.signal('signal' + sig, []);
 
 		// Most programs in this system (browser-node utilities) install
@@ -2527,6 +2540,8 @@ export class Kernel implements IKernel {
 				let t = this.tasks[pid];
 				if (!t || t.state === TaskState.Zombie || t.state === TaskState.Stopped)
 					return;
+				if (sig === constants.SIGINT && t.sigintAck)
+					return;      // the program handled it (a REPL)
 				this.exit(t, -sig);
 			}, 300);
 		}
@@ -3421,6 +3436,10 @@ export class Task implements ITask {
 
 	// see ITask.ttyRawMode
 	ttyRawMode: boolean = false;
+
+	// see ITask.pendingSigint / sigintAck
+	pendingSigint: boolean = false;
+	sigintAck: boolean = false;
 
 	waitQueue: any[] = [];
 

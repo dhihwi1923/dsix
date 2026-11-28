@@ -79,6 +79,11 @@ export interface ITask {
 	// set when a program put the terminal in raw mode through the DSIX
 	// trap, so its exit can put it back (a plain `stty raw` must not)
 	ttyRawMode?: boolean;
+	// ^C is pending until the program asks for it (trap 901).  The
+	// signal fallbacks skip a process that took its interrupt, so a
+	// Python REPL is not killed 300 ms after catching KeyboardInterrupt.
+	pendingSigint?: boolean;
+	sigintAck?: boolean;
 
 	personality(kind: number, sab: SharedArrayBuffer, off: number, cb: (err: any) => void): void;
 	exec(filename: string, args: string[], env: Environment, cb: (err: any, pid: number) => void): void;

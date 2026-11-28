@@ -32,6 +32,31 @@
 // No assembly NLR for wasm: setjmp/longjmp are lowered to wasm exceptions.
 #define MICROPY_NLR_SETJMP (1)
 
+// ---------------------------------------------------------------- DSIX
+// ^C cannot be a signal here: a wasm module has no signal delivery.  The
+// kernel keeps the interrupt pending until the program asks for it, and
+// the VM loop asks every few tens of thousands of jumps -- cheap enough
+// (one syscall measures in microseconds) and it makes a runaway loop
+// interruptible.
+#if defined(__wasi__)
+__attribute__((import_module("env"), import_name("dsix_interrupt")))
+int dsix_interrupt(void);
+
+static inline int mp_dsix_poll_interrupt(void) {
+    static int countdown = 0;
+    if (--countdown > 0)
+        return 0;
+    countdown = 65536;
+    return dsix_interrupt();
+}
+
+// an `if` statement, not do/while: the call site has no semicolon
+#define MICROPY_VM_HOOK_LOOP \
+    if (mp_dsix_poll_interrupt() != 0) { \
+        mp_sched_keyboard_interrupt(); \
+    }
+#endif
+
 #define MICROPY_PY_SYS_PLATFORM "dsix"
 // the first line of the REPL; the default would print the compiler
 #define MICROPY_BANNER_MACHINE "wasm32 (dsix)"

@@ -72,7 +72,7 @@ export const knownImports = new Set([
 	'sched_yield', 'poll_oneoff',
 	// added for MicroPython
 	'fd_sync', 'path_rename', 'path_readlink', 'dsix_tty_raw',
-	'dsix_getcwd', 'dsix_chdir',
+	'dsix_getcwd', 'dsix_chdir', 'dsix_interrupt',
 ]);
 
 export function buildWasmPrograms(outDir, log = () => {}) {

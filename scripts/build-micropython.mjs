@@ -57,14 +57,18 @@ function make(variant) {
 	return out;
 }
 
-function install(name, code) {
-	fs.writeFileSync(path.join(binDir, name), code, { mode: 0o755 });
+function installInIndex(name) {
 	const idxPath = path.join(dist, 'fs/index.json');
 	const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
 	idx.usr = idx.usr || {};
 	idx.usr.bin = idx.usr.bin || {};
 	idx.usr.bin[name] = null;
 	fs.writeFileSync(idxPath, JSON.stringify(idx));
+}
+
+function install(name, code) {
+	fs.writeFileSync(path.join(binDir, name), code, { mode: 0o755 });
+	installInIndex(name);
 }
 
 // --------------------------------------------------------------- real wasm
@@ -144,13 +148,17 @@ console.log('micropython: building from ' + path.relative(root, src));
 if (wantWasm) buildWasm();
 if (wantJs) buildJs();
 
-// `python`, `mpy` and the friendly `micropython` name are one-line shell
-// scripts.  `exec` would be neater but this dash build cannot exec a wasm
-// program (it loses the process), so the wrapper forks and waits.
+// `python`, `mpy` and the friendly `micropython` name are *copies* of the
+// binary, not wrappers: this dash cannot `exec` a wasm program, and a
+// shell wrapper would be a second process in the foreground group, so ^C
+// would kill the wrapper instead of reaching the interpreter.
 const main = wantWasm ? 'micropython-w' : 'micropython-js';
-if (fs.existsSync(path.join(binDir, main))) {
+const mainPath = path.join(binDir, main);
+if (fs.existsSync(mainPath)) {
+	const code = fs.readFileSync(mainPath);
 	for (const alias of ['micropython', 'python', 'mpy']) {
-		install(alias, '#!/bin/sh\n' + main + ' "$@"\n');
+		fs.writeFileSync(path.join(binDir, alias), code, { mode: 0o755 });
+		installInIndex(alias);
 	}
 }
 

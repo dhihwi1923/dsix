@@ -82,6 +82,7 @@
 		switch (-ret) {
 			case 1: return 63;
 			case 2: return 44;
+			case 4: return 27;  // EINTR: a signal interrupted the read
 			case 9: return 8;
 			case 12: return 48;
 			case 13: return 2;
@@ -522,6 +523,12 @@
 					for (var i = 0; i < n; i++) heap8[ptr + i] = s8[DATA + i];
 					heap8[ptr + n] = 0;
 					return 0;
+				},
+				// DSIX extension: a pending ^C.  MicroPython polls this
+				// from its VM loop, because a wasm module cannot take
+				// a real signal.
+				dsix_interrupt: function () {
+					return syscallSync(901, 0, 0, 0, 0, 0, 0);
 				},
 				dsix_chdir: function (ptr) {
 					refresh();

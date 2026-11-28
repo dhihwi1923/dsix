@@ -1,5 +1,5 @@
 diff --git a/ports/unix/unix_mphal.c b/ports/unix/unix_mphal.c
-index 5f5abc2..e86c30a 100644
+index 5f5abc2..b3f4182 100644
 --- a/ports/unix/unix_mphal.c
 +++ b/ports/unix/unix_mphal.c
 @@ -43,7 +43,7 @@
@@ -38,8 +38,15 @@ index 5f5abc2..e86c30a 100644
          // disable signal handler
          struct sigaction sa;
          sa.sa_flags = 0;
-@@ -97,6 +104,30 @@ void mp_hal_set_interrupt_char(char c) {
+@@ -95,8 +102,37 @@ void mp_hal_set_interrupt_char(char c) {
+     }
+ }
  
++#if defined(__wasi__)
++__attribute__((import_module("env"), import_name("dsix_interrupt")))
++int dsix_interrupt(void);
++#endif
++
  #if MICROPY_USE_READLINE == 1
  
 +#if defined(__wasi__) || defined(__EMSCRIPTEN__)
@@ -69,7 +76,7 @@ index 5f5abc2..e86c30a 100644
  #include <termios.h>
  
  static struct termios orig_termios;
-@@ -119,6 +150,7 @@ void mp_hal_stdio_mode_orig(void) {
+@@ -119,6 +155,7 @@ void mp_hal_stdio_mode_orig(void) {
      tcsetattr(0, TCSAFLUSH, &orig_termios);
  }
  
@@ -77,3 +84,27 @@ index 5f5abc2..e86c30a 100644
  #endif
  
  #if MICROPY_PY_OS_DUPTERM
+@@ -175,7 +212,23 @@ main_term:;
+ 
+     unsigned char c;
+     ssize_t ret;
++    #if defined(__wasi__)
++    // A signal cannot be delivered to wasm: ^C makes the kernel interrupt
++    // the pending read, and the pending flag is what says so.  Hand back
++    // CHAR_CTRL_C (readline and input() turn that into KeyboardInterrupt)
++    // instead of retrying a read that will never see the key.
++    for (;;) {
++        ret = read(STDIN_FILENO, &c, 1);
++        if (ret >= 0 || errno != EINTR) {
++            break;
++        }
++        if (dsix_interrupt()) {
++            return 3;
++        }
++    }
++    #else
+     MP_HAL_RETRY_SYSCALL(ret, read(STDIN_FILENO, &c, 1), {});
++    #endif
+     if (ret == 0) {
+         c = 4; // EOF, ctrl-D
+     } else if (c == '\n') {

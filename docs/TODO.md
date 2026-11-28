@@ -63,9 +63,9 @@ node scripts/build-micropython.mjs   # 编 micropython-w（npm run build 会自�
 
 ## 2.6 MicroPython（今晚做完的）
 
-`python` / `mpy` / `micropython` 都是 `micropython-w`（wasm，453 KB）；
-`micropython`、`python`、`mpy` 是三行 shell 脚本，因为这个 dash 的 `exec`
-跑不了 wasm 程序（进程会丢）。
+`python` / `mpy` / `micropython` 都是 `micropython-w`（wasm，454 KB）的拷贝，
+不是包装脚本——这个 dash 的 `exec` 跑不了 wasm 程序，包装脚本会成为前台组里
+的第二个进程（见下）。
 
 - 端口：`ports/unix` + `variants/dsix`（wasi-sdk），补丁只有一个文件
   `unix_mphal.c`（去掉 sigaction，`mp_hal_stdio_mode_raw/orig` 改成 trap 900）
@@ -77,8 +77,15 @@ node scripts/build-micropython.mjs   # 编 micropython-w（npm run build 会自�
     报 "Unknown file open flag: 576"。现在按 oflags 推断写权限
   - `/dev/random`、`/dev/urandom`：新设备，`import random` 需要
   - 同步 trap 的 `ioctl` 少传了一个参数（`cb is not a function`），从来没被走过
-- 已知限制：`^C` 能取消当前输入行，但**打不断正在执行的循环**（wasm 收不到信号）；
-  `os.getcwd()` 返回 `""`（MicroPython 的 vfs_posix 把启动目录当成 `/`）
+- `^C` 打断：内核不投递信号而是记 `pendingSigint`，解释器每 65536 次跳转调
+  trap 901 取；取到就清标志（`sigintAck`），这样 300–400ms 的兜底 kill 不会
+  误杀已经回到提示符的 REPL。卡在 `input()` 里时，内核中断 read，`unix_mphal.c`
+  的读循环把 `EINTR` + pending 转成 `CHAR_CTRL_C`
+- `python`/`mpy`/`micropython` 是**同一份二进制的拷贝**，不是 shell 包装脚本：
+  这个 dash 的 `exec` 跑不了 wasm，包装脚本会变成前台组里的第二个进程，`^C`
+  会先把包装脚本打死
+- 已知限制：`os.getcwd()` 返回 `""`（MicroPython 的 vfs_posix 把启动目录当成 `/`）；
+  `sum(range(10**8))` 这种长时间不进分支的单条字节码要等它回到分支点才响应
 - JS 构建（`--js`）：能编译能链接，Emscripten 运行时启动即断言失败，**没做完**
 
 ## 3. 待办

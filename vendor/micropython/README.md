@@ -14,7 +14,7 @@ to clone MicroPython at the pinned tag, apply `mphal.patch` and install
 | version | MicroPython **v1.26.1** |
 | upstream | `https://github.com/micropython/micropython.git` (tag `v1.26.1`) |
 | patch | `mphal.patch` — one file, `ports/unix/unix_mphal.c` |
-| artifact | `micropython-w`, 453 KB after `llvm-strip` |
+| artifact | `micropython-w`, 454 KB after `llvm-strip` |
 
 ## The patch
 
@@ -27,6 +27,9 @@ browser there is neither:
   every `readline()` — become `dsix_tty_raw(1/0)`, one DSIX trap
   (`src/kernel/kernel.ts`, syscall 900), because wasi-libc has no
   `termios` and no `ioctl`.
+* the blocking stdin read treats `EINTR` plus a pending interrupt as
+  `CHAR_CTRL_C`, so a program stuck in `input()` raises `KeyboardInterrupt`
+  instead of retrying a read that will never see the key.
 
 Everything else is stock MicroPython.
 
