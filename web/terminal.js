@@ -379,13 +379,27 @@
         setStatus('', '正在装载系统镜像 ' + pct + '%');
       },
     };
-    bootFn('./fs.data', function (err, k) {
-      if (err) {
-        setStatus('err', '启动失败：' + err);
-        term.write('\r\n\x1b[31m启动失败: ' + String(err) + '\x1b[0m\r\n');
-        console.error(err);
-        return;
-      }
+    // The image URL has to survive being served from a sub-path: a preview
+    // proxy, or a GitHub Pages project site at /dsix/.  "./fs.data" is
+    // resolved against the document, which is only right when the page is
+    // the directory index; otherwise fall back to the directory the script
+    // itself came from and finally the site root.
+    const candidates = (function () {
+      const out = ['./fs.data'];
+      try {
+        const scripts = Array.prototype.slice.call(document.getElementsByTagName('script'));
+        const mine = scripts.filter(function (x) { return /terminal\.js/.test(x.src || ''); })[0];
+        if (mine && mine.src) out.push(new URL('fs.data', mine.src).href);
+      } catch (e) {}
+      try {
+        const dir = location.pathname.replace(/[^/]*$/, '');
+        out.push(dir + 'fs.data');
+      } catch (e) {}
+      try { out.push(location.origin + '/fs.data'); } catch (e) {}
+      return out.filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    })();
+
+    function startKernel(k) {
       kernel = k;
       window.kernel = k;
       k.caps = caps;
@@ -437,38 +451,74 @@
         setTreeVisible(wantTree);
         wireKeyboardDiag(term, function () { return kernel; });
       });
-    }, bootArgs);
+    }
+
+    // try each candidate in turn; the last one failing means the page was
+    // deployed without the image next to it
+    function attempt(i) {
+      if (i >= candidates.length) {
+        const msg = '启动失败：找不到 fs.data（试过 ' + candidates.join('、') + '）';
+        setStatus('err', msg);
+        term.write('\r\n\x1b[31m' + msg + '\x1b[0m\r\n');
+        return;
+      }
+      if (i > 0) setStatus('', '正在换一个地址装载镜像…');
+      bootFn(candidates[i], function (err, k) {
+        if (err) {
+          console.warn('fs.data: ' + candidates[i] + ' failed (' + err + ')');
+          attempt(i + 1);
+          return;
+        }
+        startKernel(k);
+      }, bootArgs);
+    }
+    attempt(0);
   }
 
   // -------------------------------------------------- keyboard diagnosis
   //
-  // When a full-screen program "does not respond to the keyboard" there are
-  // three very different places the keys can be lost: the browser never
-  // sends them, xterm sees them but the page drops them, or the page hands
-  // them to the tty and the program never reads them (wrong line
-  // discipline, nobody reading).  `?diag=1` shows a counter for each step
-  // in the corner, so one screenshot settles it.
+  // When a full-screen program "does not respond to the keyboard", the keys
+  // can be lost at four different places.  `?diag=1` shows a counter for
+  // each of them; `?input=watch|data|tty|timer` enables one hook at a time
+  // without the overlay, which is how the guilty one gets identified when
+  // the problem only shows up on somebody else's browser.
+  //
+  //   watch  a capture-phase keydown listener (and a synthesized fallback
+  //          for keys xterm never turns into data)
+  //   data   a second term.onData subscriber
+  //   tty    a wrapper around Tty.input
+  //   timer  a 250 ms interval that polls the tty state
   function wireKeyboardDiag(term, getKernel) {
-    let on = false;
-    try { on = new URLSearchParams(location.search).get('diag') === '1'; } catch (e) {}
-    if (!on) return;
+    let params = null;
+    try { params = new URLSearchParams(location.search); } catch (e) { return; }
+    const overlayOn = params.get('diag') === '1';
+    const pick = (params.get('input') || '').split(',');
+    const hasInputParam = params.has('input');
+    // The watchdog is on by default: xterm's onData is the only path that
+    // turns keys into bytes, and on some setups (IME, a browser that never
+    // sends the textarea's input event) it simply does not fire.  The other
+    // three hooks stay behind ?input=... so they can be isolated.
+    const parts = {
+      watch: overlayOn || !hasInputParam || pick.indexOf('watch') >= 0,
+      data: overlayOn || pick.indexOf('data') >= 0,
+      tty: overlayOn || pick.indexOf('tty') >= 0,
+      timer: overlayOn || pick.indexOf('timer') >= 0,
+    };
+    if (!parts.watch && !parts.data && !parts.tty && !parts.timer)
+      return;
 
-    const el = document.createElement('div');
-    el.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:9999;' +
-      'background:rgba(10,14,16,.93);color:#cfe3d8;border:1px solid #2f4a3c;' +
-      'border-radius:6px;padding:8px 10px;font:11px/1.55 ui-monospace,Menlo,monospace;' +
-      'white-space:pre;pointer-events:none;box-shadow:0 4px 18px rgba(0,0,0,.4)';
-    el.textContent = 'DSIX diag';
-    document.body.appendChild(el);
-
-    const st = { keydown: 0, data: 0, tty: 0, lastKey: '-', lastData: '-', lastTty: '-' };
+    const st = { keydown: 0, data: 0, tty: 0, synth: 0,
+      lastKey: '-', lastData: '-', lastTty: '-' };
     const hex = function (s) {
       let out = '';
       for (let i = 0; i < s.length && i < 8; i++)
         out += (i ? ' ' : '') + ('0' + s.charCodeAt(i).toString(16)).slice(-2);
       return out || '-';
     };
+
+    let el = null;
     const render = function () {
+      if (!el) return;
       const k = getKernel && getKernel();
       const c = k && k.consoles && k.consoles[0];
       const t = c && c.tty;
@@ -478,6 +528,7 @@
         'keydown    ' + st.keydown + '  last ' + st.lastKey,
         'xterm data ' + st.data + '  last ' + st.lastData,
         'tty input  ' + st.tty + '  last ' + st.lastTty,
+        'synth      ' + st.synth,
         'tty        icanon=' + (t ? t.icanon : '?') +
           ' echo=' + (t ? t.echo : '?') + ' isig=' + (t ? t.isig : '?'),
         'queued     ' + (t ? t.queuedBytes : '?') + ' byte(s), ' +
@@ -487,27 +538,36 @@
           '  font ' + (term && term.options ? term.options.fontSize : '?') +
           '  sab ' + (typeof SharedArrayBuffer !== 'undefined' ? 'yes' : 'no') +
           '  iso ' + (self.crossOriginIsolated ? 'yes' : 'no'),
+        'input      ' + JSON.stringify(parts),
       ].join('\n');
     };
 
-    window.addEventListener('keydown', function (e) {
-      st.keydown++;
-      st.lastKey = e.key + '/' + e.keyCode + (e.isComposing ? ' comp' : '');
+    if (overlayOn) {
+      el = document.createElement('div');
+      el.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:9999;' +
+        'background:rgba(10,14,16,.93);color:#cfe3d8;border:1px solid #2f4a3c;' +
+        'border-radius:6px;padding:8px 10px;font:11px/1.55 ui-monospace,Menlo,monospace;' +
+        'white-space:pre;pointer-events:none;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+      el.textContent = 'DSIX diag';
+      document.body.appendChild(el);
       render();
-    }, true);
-    term.onData(function (d) {
-      st.data++;
-      st.lastData = hex(d);
-      render();
-    });
+    }
 
-    // wrap tty.input once the kernel has a console
-    let wrapped = null;
-    setInterval(function () {
+    // the kernel object appears asynchronously; everything that needs it
+    // goes through here
+    let kernelNow = null;
+    const kernelPoll = setInterval(function () {
       const k = getKernel && getKernel();
-      const t = k && k.consoles && k.consoles[0] && k.consoles[0].tty;
-      if (!t || wrapped === t) return;
-      wrapped = t;
+      if (!k) return;
+      kernelNow = k;
+      if (parts.tty) wrapTty(k);
+      if (parts.timer) render();
+    }, parts.timer ? 250 : 500);
+
+    function wrapTty(k) {
+      const t = k.consoles && k.consoles[0] && k.consoles[0].tty;
+      if (!t || t.__diagWrapped) return;
+      t.__diagWrapped = true;
       const orig = t.input.bind(t);
       t.input = function (d) {
         st.tty++;
@@ -516,11 +576,82 @@
         render();
         return r;
       };
-      render();
-    }, 250);
-    render();
-  }
+    }
 
+    if (parts.data) {
+      term.onData(function (d) {
+        st.data++;
+        st.lastData = hex(d);
+        render();
+      });
+    }
+
+    // The watchdog: if a keystroke produces no term.onData within a few
+    // milliseconds, deliver it ourselves from the key event.  This is the
+    // only path that does not depend on xterm's input layer at all.
+    function synth(e) {
+      if (e.ctrlKey && !e.altKey && !e.metaKey) {
+        const k = (e.key || '').toLowerCase();
+        if (k.length === 1 && k >= 'a' && k <= 'z')
+          return String.fromCharCode(k.charCodeAt(0) - 96);
+      }
+      switch (e.key) {
+        case 'Enter': return '\r';
+        case 'Backspace': return '\x7f';
+        case 'Tab': return e.shiftKey ? '\x1b[Z' : '\t';
+        case 'Escape': return '\x1b';
+        case 'ArrowUp': return '\x1b[A';
+        case 'ArrowDown': return '\x1b[B';
+        case 'ArrowRight': return '\x1b[C';
+        case 'ArrowLeft': return '\x1b[D';
+        case 'Home': return '\x1b[H';
+        case 'End': return '\x1b[F';
+        case 'Delete': return '\x1b[3~';
+        case 'PageUp': return '\x1b[5~';
+        case 'PageDown': return '\x1b[6~';
+      }
+      if (e.key && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey)
+        return e.key;
+      return null;
+    }
+
+    if (parts.watch) {
+      let pending = null;
+      term.onData(function () {
+        // xterm handled it after all: cancel the fallback
+        if (pending) { clearTimeout(pending); pending = null; }
+      });
+      window.addEventListener('keydown', function (e) {
+        st.keydown++;
+        st.lastKey = e.key + '/' + e.keyCode + (e.isComposing ? ' comp' : '');
+        render();
+        if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+        // Only for keys aimed at this terminal: not the Chinese input box,
+        // not the landing page's controls, not another tab's pane.
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') &&
+            !/xterm/.test(ae.className || ''))
+          return;
+        const landingEl = document.getElementById('landing');
+        if (landingEl && landingEl.style.display !== 'none')
+          return;
+        if (term.element && term.element.offsetParent === null)
+          return;
+        const data = synth(e);
+        if (data === null) return;
+        if (pending) clearTimeout(pending);
+        pending = setTimeout(function () {
+          pending = null;
+          const k = kernelNow || (getKernel && getKernel());
+          if (!k) return;
+          st.synth++;
+          k.input(data);
+          render();
+        }, 30);
+      }, true);
+    }
+    void kernelPoll;
+  }
 
   // ---------------------------------------------------------- uploads
   // Files are written through the overlay's kernel.fs.  There is no
