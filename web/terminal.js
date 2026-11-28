@@ -435,9 +435,92 @@
           if (saved !== null) wantTree = saved !== '0';
         } catch (e) {}
         setTreeVisible(wantTree);
+        wireKeyboardDiag(term, function () { return kernel; });
       });
     }, bootArgs);
   }
+
+  // -------------------------------------------------- keyboard diagnosis
+  //
+  // When a full-screen program "does not respond to the keyboard" there are
+  // three very different places the keys can be lost: the browser never
+  // sends them, xterm sees them but the page drops them, or the page hands
+  // them to the tty and the program never reads them (wrong line
+  // discipline, nobody reading).  `?diag=1` shows a counter for each step
+  // in the corner, so one screenshot settles it.
+  function wireKeyboardDiag(term, getKernel) {
+    let on = false;
+    try { on = new URLSearchParams(location.search).get('diag') === '1'; } catch (e) {}
+    if (!on) return;
+
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:9999;' +
+      'background:rgba(10,14,16,.93);color:#cfe3d8;border:1px solid #2f4a3c;' +
+      'border-radius:6px;padding:8px 10px;font:11px/1.55 ui-monospace,Menlo,monospace;' +
+      'white-space:pre;pointer-events:none;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+    el.textContent = 'DSIX diag';
+    document.body.appendChild(el);
+
+    const st = { keydown: 0, data: 0, tty: 0, lastKey: '-', lastData: '-', lastTty: '-' };
+    const hex = function (s) {
+      let out = '';
+      for (let i = 0; i < s.length && i < 8; i++)
+        out += (i ? ' ' : '') + ('0' + s.charCodeAt(i).toString(16)).slice(-2);
+      return out || '-';
+    };
+    const render = function () {
+      const k = getKernel && getKernel();
+      const c = k && k.consoles && k.consoles[0];
+      const t = c && c.tty;
+      const fg = c && c.fgPid && k.tasks && k.tasks[c.fgPid];
+      el.textContent = [
+        'DSIX diag  (?diag=1)',
+        'keydown    ' + st.keydown + '  last ' + st.lastKey,
+        'xterm data ' + st.data + '  last ' + st.lastData,
+        'tty input  ' + st.tty + '  last ' + st.lastTty,
+        'tty        icanon=' + (t ? t.icanon : '?') +
+          ' echo=' + (t ? t.echo : '?') + ' isig=' + (t ? t.isig : '?'),
+        'queued     ' + (t ? t.queuedBytes : '?') + ' byte(s), ' +
+          (t ? t.readers.length : '?') + ' reader(s)',
+        'fg         ' + (fg ? (fg.name || fg.cmd || 'pid ' + fg.pid) : '-'),
+        'term       ' + (term ? term.cols + 'x' + term.rows : '?') +
+          '  font ' + (term && term.options ? term.options.fontSize : '?') +
+          '  sab ' + (typeof SharedArrayBuffer !== 'undefined' ? 'yes' : 'no') +
+          '  iso ' + (self.crossOriginIsolated ? 'yes' : 'no'),
+      ].join('\n');
+    };
+
+    window.addEventListener('keydown', function (e) {
+      st.keydown++;
+      st.lastKey = e.key + '/' + e.keyCode + (e.isComposing ? ' comp' : '');
+      render();
+    }, true);
+    term.onData(function (d) {
+      st.data++;
+      st.lastData = hex(d);
+      render();
+    });
+
+    // wrap tty.input once the kernel has a console
+    let wrapped = null;
+    setInterval(function () {
+      const k = getKernel && getKernel();
+      const t = k && k.consoles && k.consoles[0] && k.consoles[0].tty;
+      if (!t || wrapped === t) return;
+      wrapped = t;
+      const orig = t.input.bind(t);
+      t.input = function (d) {
+        st.tty++;
+        st.lastTty = hex(typeof d === 'string' ? d : String.fromCharCode.apply(null, d));
+        const r = orig(d);
+        render();
+        return r;
+      };
+      render();
+    }, 250);
+    render();
+  }
+
 
   // ---------------------------------------------------------- uploads
   // Files are written through the overlay's kernel.fs.  There is no

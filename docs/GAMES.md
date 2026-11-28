@@ -88,7 +88,30 @@ discipline、离开备用屏幕、复位 SGR、显示光标、补一个换行。
 
 ![tetris 在一个 800x600 的窗口里](release/games-tetris-smallwindow.png)
 
-## 那个「键盘没反应」的真相：窗口太小
+## 诊断：`?diag=1`
+
+键盘「没反应」可能断在三个地方，`?diag=1` 会在右下角同时显示三段的计数：
+
+```
+DSIX diag  (?diag=1)
+keydown    15  last  /32          ← 浏览器给了页面几个键
+xterm data 15  last 20            ← xterm 转出的字节
+tty input  15  last 20            ← 真正交给 tty 的字节
+tty        icanon=false echo=false isig=true
+queued     1 byte(s), 0 reader(s) ← 卡在队列里没人读？
+fg         pid 3                  ← 前台跑的是谁
+term       116x34  font 14  sab yes  iso yes
+```
+
+对照着看就能定位：
+
+- `keydown` 不涨：键没到页面（输入法、焦点、远程桌面）。
+- `keydown` 涨、`xterm data` 不涨：xterm 没把键转出去（通常是 IME 在组字）。
+- 前两个涨、`tty input` 不涨：页面到内核之间的问题。
+- 三个都涨、`queued` 一直不减、`fg` 是游戏：程序没读——`icanon` 还是 `true`
+  就说明它没进 raw 模式（这时上下键自然落到行编辑器的历史上）。
+
+## 曾经怀疑的：窗口太小
 
 症状：真实键盘上三个俄罗斯方块都「控制不了」，2048 却正常；自动化测试里四个全好。
 
