@@ -81,9 +81,7 @@ const fsRoot = path.join(dist, 'fs');
 for (const d of ['bin', 'boot', 'dev', 'etc', 'home/browsix', 'tmp', 'usr/bin',
                  'usr/lib/browsix',
                  'usr/local/bin', 'usr/local/lib', 'usr/local/share',
-                 // TINT writes its high-score table here; the directory has
-                 // to exist before the first run (see scripts/build-games.mjs)
-                 'var/games'])
+                 'var/games'])   // the usual place for game score files
   fs.mkdirSync(path.join(fsRoot, d), { recursive: true });
 
 // /bin/sh and /usr/bin/sh: the emscripten dash build.  It needs a
@@ -299,7 +297,7 @@ if (fs.existsSync(path.join(root, 'upstream/nano-8.7.1')) &&
   }
 }
 
-// The arcade programs (tint, 2048, cmatrix): real wasm, linked against
+// The arcade programs (ttytris, 2048, cmatrix): real wasm, linked against
 // the same ncurses as nano.  Sources come from scripts/fetch-games.mjs.
 try {
   const { buildGames } = await import('./build-games.mjs');

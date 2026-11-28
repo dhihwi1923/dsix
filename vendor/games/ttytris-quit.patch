@@ -1,0 +1,18 @@
+--- a/src/engine.c
++++ b/src/engine.c
+@@ -69,9 +69,12 @@
+             case 'd': engine_rotate_active_tetromino_clockwise();  break;
+             case 'r': engine_swap_hold(); break;
+             case 'q':
+-                nodelay(stdscr, FALSE);
+-                animate_game_over();
+-                getch();
++                /* Upstream played the game-over animation here and then
++                 * fell through to continue the loop, so 'q' did not quit:
++                 * the game kept running with blocking input.  Leave the
++                 * loop instead; main() calls graphics_clean()/engine_clean().
++                 */
++                return;
+             default:;
+         }
+ 

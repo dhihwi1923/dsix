@@ -12,10 +12,10 @@
 
 ## 游戏
 
-`tint` · `2048` · `cmatrix`
+`ttytris` · `2048` · `cmatrix`
 
 三个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses：
-`tint` 是 TINT Is Not Tetris 0.07，`2048` 是 2048.c 1.0.3，`cmatrix` 是 cmatrix 2.0。
+`ttytris` 是 m-bartlett/ttytris，`2048` 是 2048.c 1.0.3，`cmatrix` 是 cmatrix 2.0。
 玩法、实现细节和限制见 [GAMES.md](GAMES.md)。
 
 ## 文本

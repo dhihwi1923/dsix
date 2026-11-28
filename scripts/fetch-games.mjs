@@ -5,16 +5,15 @@
 //   node scripts/fetch-games.mjs [--force]
 //
 // Result (untracked, like upstream/nano-*):
-//   upstream/games/tint-0.07   TINT Is Not Tetris (Debian source package)
-//   upstream/games/2048        2048.c
-//   upstream/games/cmatrix     cmatrix
+//   upstream/games/ttytris    Tetris in the terminal (m-bartlett/ttytris)
+//   upstream/games/2048       2048.c
+//   upstream/games/cmatrix    cmatrix
 //
 // GitHub is not reachable from this host directly, so clones go through a
 // mirror; override with GITHUB_MIRROR (empty string = clone directly).
 // Commits are pinned: the tree that was tested is the tree you get.
 
 import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,47 +28,32 @@ const log = (m) => console.log('fetch-games: ' + m);
 
 fs.mkdirSync(gamesDir, { recursive: true });
 
-// ---- TINT: a Debian "native" source package (upstream has no git) -----
-const TINT = {
-	name: 'tint-0.07',
-	file: 'tint_0.07.tar.xz',
-	sha256: '4bd9122782a2c273f726a22223da6fdd33b323f06f257f842f3836669e825f2c',
-	mirrors: [
-		'https://deb.debian.org/debian',
-		'https://mirrors.tuna.tsinghua.edu.cn/debian',
-		'https://mirrors.aliyun.com/debian',
-		'https://mirror.nju.edu.cn/debian',
-	],
-};
-
-function fetchTint() {
-	const dst = path.join(gamesDir, TINT.name);
-	if (fs.existsSync(dst) && !force) { log(TINT.name + ' already exists (--force to re-fetch)'); return; }
-	fs.rmSync(dst, { recursive: true, force: true });
-	const tar = path.join(gamesDir, TINT.file);
-	let ok = false;
-	for (const base of TINT.mirrors) {
-		const url = base + '/pool/main/t/tint/' + TINT.file;
-		try {
-			log('downloading ' + url);
-			execFileSync('curl', ['-sSL', '-m', '300', '-o', tar, url], { stdio: 'inherit' });
-			const sum = crypto.createHash('sha256').update(fs.readFileSync(tar)).digest('hex');
-			if (sum === TINT.sha256) { ok = true; break; }
-			log('checksum mismatch from ' + base + ', trying another mirror');
-		} catch (e) { log('download failed from ' + base); }
-	}
-	if (!ok) { console.error('fetch-games: could not download ' + TINT.file); process.exit(1); }
-	execFileSync('tar', ['xJf', tar, '-C', gamesDir]);
-	fs.rmSync(tar);
-	if (!fs.existsSync(dst)) { console.error('fetch-games: tint tarball had an unexpected layout'); process.exit(1); }
-	log(TINT.name + ' ready');
-}
-
-// ---- the rest: small upstream git repositories ------------------------
 const REPOS = [
+	{
+		name: 'ttytris', repo: 'm-bartlett/ttytris',
+		commit: '0af0d5c7aa64ac6dba18f05a698d89ad2e7f016c',
+		// 'q' does not quit upstream: it plays the game-over animation and
+		// then keeps the loop running.  The patch makes it leave the loop.
+		patch: 'vendor/games/ttytris-quit.patch',
+		marker: 'so \'q\' did not quit',
+	},
 	{ name: '2048', repo: 'mevdschee/2048.c', commit: '90343eb209e84fa9687d596f5d5eecfdf7d4df51' },
 	{ name: 'cmatrix', repo: 'abishekvashok/cmatrix', commit: '5c082c64a1296859a11bee60c8c086655953a416' },
 ];
+
+/** Does any file under dir contain needle? (small trees only) */
+function treeContains(dir, needle) {
+	for (const name of fs.readdirSync(dir)) {
+		if (name === '.git') continue;
+		const full = path.join(dir, name);
+		if (fs.statSync(full).isDirectory()) {
+			if (treeContains(full, needle)) return true;
+		} else if (name.endsWith('.c') || name.endsWith('.h')) {
+			if (fs.readFileSync(full, 'utf8').indexOf(needle) >= 0) return true;
+		}
+	}
+	return false;
+}
 
 function fetchRepo(r) {
 	const dst = path.join(gamesDir, r.name);
@@ -93,9 +77,23 @@ function fetchRepo(r) {
 	if (head !== r.commit)
 		log('WARNING: ' + r.name + ' is at ' + head.slice(0, 8) + ', not the tested ' + r.commit.slice(0, 8));
 	fs.rmSync(path.join(dst, '.git'), { recursive: true, force: true });
+	if (r.patch) {
+		const file = path.join(root, r.patch);
+		if (r.marker && treeContains(dst, r.marker)) {
+			log(r.name + ': ' + path.basename(r.patch) + ' already applied');
+		} else {
+			log(r.name + ': applying ' + r.patch);
+			try {
+				execFileSync('patch', ['-p1', '-d', dst, '-i', file, '--forward', '-r', '-', '-s'],
+					{ stdio: 'inherit' });
+			} catch (e) {
+				console.error('fetch-games: ' + r.patch + ' did not apply');
+				process.exit(1);
+			}
+		}
+	}
 	log(r.name + ' ready');
 }
 
-fetchTint();
 for (const r of REPOS) fetchRepo(r);
 log('done');

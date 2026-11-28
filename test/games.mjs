@@ -1,7 +1,6 @@
-// The arcade three: TINT (Tetris), 2048 and cmatrix.  All three are real
-// wasm binaries (scripts/build-games.mjs) driving the same tty as nano:
-// raw mode, a timer, keys, and a clean return to the shell.  Without
-// them the suite is a no-op.
+// The arcade three: ttytris (Tetris), 2048 and cmatrix.  All three are
+// real wasm binaries (scripts/build-games.mjs) driving the same tty as
+// nano: raw mode, a timer, keys, and a clean return to the shell.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 import { isKnownNoise } from './noise.mjs';
 
@@ -28,8 +27,11 @@ const wait = async (re, t = 20000) => {
 	return false;
 };
 const promptCount = async () => (await screen()).split('\n').filter((l) => /^[$#]\s?$/.test(l)).length;
-async function settle(t = 25000) {
-	const before = await promptCount();
+// `before` lets a caller pass the prompt count taken *before* the key it
+// is waiting on: a fast program can exit between the keypress and this
+// call, and then the count would never grow.
+async function settle(t = 25000, before = null) {
+	if (before === null) before = await promptCount();
 	const s = Date.now();
 	while (Date.now() - s < t) { if (await promptCount() > before) return true; await page.waitForTimeout(120); }
 	return false;
@@ -50,37 +52,49 @@ const fileExists = (p) => page.evaluate((q) => new Promise((r) =>
 
 await wait(/^[$#]\s?$/m, 30000);
 
-// the image has to have the score directory before tint ever writes
-check(await fileExists('/var/games'), '/var/games 存在（tint 要往里写最高分）');
-
-if (!(await wait(/tint/, 500))) {
-	await run('tint -h');
-	if (!(await wait(/USAGE: tint/, 15000))) {
-		console.log('FAIL 没有 tint（先 node scripts/fetch-games.mjs && npm run build）');
-		await browser.close();
-		process.exit(1);
-	}
+if (!(await fileExists('/usr/bin/ttytris'))) {
+	console.log('FAIL 没有 ttytris（先 node scripts/fetch-games.mjs && npm run build）');
+	await browser.close();
+	process.exit(1);
 }
 
-// ---- tint ------------------------------------------------------------
-await run('tint -h');
-check(await wait(/USAGE: tint/, 10000), 'tint -h 打出用法');
-check(/TINT Is Not Tetris|tint/.test(await screen()), 'tint 是那个老式 Tetris 克隆');
+// ---- ttytris ---------------------------------------------------------
+// The score is the observable: tint drew blocks as coloured blanks, so
+// text alone cannot tell whether a key did anything.
+const scoreOf = async () => {
+	const lines = (await screen()).split('\n');
+	for (let i = 0; i < lines.length; i++) {
+		if (!/SCORE/.test(lines[i])) continue;
+		const m = /^\s*(\d+)\s+(\d{7})\s+(\d+)\s*$/.exec(lines[i + 1] || '');
+		if (m) return { level: +m[1], score: +m[2], lines: +m[3] };
+	}
+	return null;
+};
 
-await page.keyboard.type('tint', { delay: 2 });
+await page.keyboard.type('ttytris', { delay: 2 });
 await page.keyboard.press('Enter');
-check(await wait(/Choose a level/, 15000), 'tint 先问起始关卡（原始程序就是这样）');
-await page.keyboard.type('1', { delay: 5 });
-await page.keyboard.press('Enter');
-check(await wait(/H E L P/, 15000), 'tint 画出棋盘和帮助栏（curses 渲染）');
-check(await wait(/Your level: 1/), '状态栏显示关卡');
-check(await wait(/Next:/), '显示下一块');
+check(await wait(/LEVEL/, 15000), 'ttytris 画出 LEVEL / SCORE / LINES 表头');
+check(await wait(/LINES/), '右侧能看到下一个方块队列（curses 子窗口）');
+const start = await scoreOf();
+check(start !== null && start.score === 0, '开局 0 分（' + JSON.stringify(start) + '）');
 const playing = await ttyState();
 check(!playing.icanon && !playing.echo, '游戏期间终端是 raw（icanon/echo 关掉）');
-await page.screenshot({ path: 'test/games-tint.png' });
+await page.screenshot({ path: 'test/games-ttytris.png' });
 
+// ↑ is a hard drop: the score must move, which only happens if the key
+// reached the program (ttytris redraws blocks as coloured blanks)
+await page.keyboard.press('ArrowUp');
+await page.waitForTimeout(800);
+const dropped = await scoreOf();
+check(dropped !== null && dropped.score > start.score,
+	'按 ↑ 硬降，分数从 ' + start.score + ' 涨到 ' + (dropped && dropped.score));
+
+// q quits: upstream played the game-over animation and carried on, so
+// vendor/games/ttytris-quit.patch makes it leave the loop instead
+const promptBeforeQuit = await promptCount();
 await page.keyboard.press('q');
-check(await settle(), 'q 退出回到 shell');
+check(await settle(25000, promptBeforeQuit),
+	'q 退出回到 shell（上游这里只放动画，patch 之后才真退）');
 const after1 = await ttyState();
 check(after1.icanon && after1.echo, '退出后终端回到 cooked（' + JSON.stringify(after1) + '）');
 
@@ -97,11 +111,12 @@ check(!b2048.icanon, '2048 也把终端设成 raw');
 await page.screenshot({ path: 'test/games-2048.png' });
 await page.keyboard.press('a');
 await page.waitForTimeout(500);
+const promptBefore2048 = await promptCount();
 await page.keyboard.press('q');
 check(await wait(/QUIT\? \(y\/n\)/, 5000), 'q 之后问 QUIT? (y/n)');
 await page.waitForTimeout(400);      // let the prompt's repaint finish
 await page.keyboard.press('y');
-check(await settle(), 'y 退出回到 shell');
+check(await settle(25000, promptBefore2048), 'y 退出回到 shell');
 check((await ttyState()).icanon, '2048 退出后 icanon 回来了');
 
 // ---- cmatrix ---------------------------------------------------------
@@ -113,8 +128,9 @@ check(rain.length >= 3, 'cmatrix 在下矩阵雨（' + rain.length + ' 行有内
 const cm = await ttyState();
 check(!cm.icanon && !cm.echo, 'cmatrix 期间终端是 raw');
 await page.screenshot({ path: 'test/games-cmatrix.png' });
+const promptBeforeCm = await promptCount();
 await page.keyboard.press('q');
-check(await settle(), 'cmatrix q 退出');
+check(await settle(25000, promptBeforeCm), 'cmatrix q 退出');
 const after3 = await ttyState();
 check(after3.icanon && after3.echo, 'cmatrix 退出后终端恢复正常');
 
@@ -122,48 +138,32 @@ check(after3.icanon && after3.echo, 'cmatrix 退出后终端恢复正常');
 await page.keyboard.type('cmatrix', { delay: 2 });
 await page.keyboard.press('Enter');
 await page.waitForTimeout(1500);
+const promptBeforeInt = await promptCount();
 await page.keyboard.press('Control+c');
-check(await settle(), '^C 能打断正在跑的游戏');
+check(await settle(25000, promptBeforeInt), '^C 能打断正在跑的游戏');
 check((await ttyState()).icanon, '^C 之后终端回到 cooked');
 
 // ---- the Chinese input box must hand the keyboard back ----------------
 // The bar exists because a system IME cannot always reach xterm's hidden
 // textarea.  If the focus stayed in that box, a running full-screen
 // program looked keyboard-dead: every keystroke landed in the box.
-const boardMinX = () => page.evaluate(() => {
-	const b = window.__term.buffer.active;
-	let min = 999;
-	for (let y = 0; y < b.length; y++) {
-		const l = b.getLine(y); if (!l) continue;
-		for (let x = 40; x < 80; x++) {
-			const c = l.getCell(x); if (!c) continue;
-			const bg = c.getBgColor();
-			if (bg > 0 && bg < 8) min = Math.min(min, x);
-		}
-	}
-	return min;
-});
-
 await page.click('#btn-ime');
 await page.waitForTimeout(300);
 check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'ime-input'),
 	'打开中文输入框后焦点在输入框上');
-await page.fill('#ime-input', 'tint');
+await page.fill('#ime-input', 'ttytris');
 await page.click('#ime-send');
-check(await wait(/Choose a level/, 15000), '从输入框发送的命令真的进了终端');
-await page.fill('#ime-input', '1');
-await page.click('#ime-send');
-check(await wait(/H E L P/, 15000), '从输入框回答关卡，游戏收到了');
-const minXBefore = await boardMinX();
-await page.keyboard.press('j');
-await page.waitForTimeout(400);
-await page.keyboard.press('j');
-await page.waitForTimeout(1200);
-const minXAfter = await boardMinX();
-check(minXAfter < minXBefore, '发送后焦点回到终端，键盘能控制 tint（' +
-	minXBefore + ' → ' + minXAfter + '）');
+check(await wait(/LEVEL/, 15000), '从输入框发送的命令真的进了终端');
+const imeStart = await scoreOf();
+await page.keyboard.press('ArrowUp');
+await page.waitForTimeout(900);
+const imeAfter = await scoreOf();
+check(imeAfter !== null && imeStart !== null && imeAfter.score > imeStart.score,
+	'发送后焦点回到终端，键盘能控制 ttytris（' +
+	(imeStart && imeStart.score) + ' → ' + (imeAfter && imeAfter.score) + '）');
+const promptBeforeImeQuit = await promptCount();
 await page.keyboard.press('q');
-await settle();
+await settle(25000, promptBeforeImeQuit);
 await page.click('#btn-ime');
 
 // ---- no leftovers ----------------------------------------------------
