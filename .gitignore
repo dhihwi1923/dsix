@@ -13,3 +13,4 @@ deploy/
 # worth a commit -- they are 15 MB each and change on every build
 dist-toy/
 toy.zip
+.serve.log
