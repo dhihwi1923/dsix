@@ -184,15 +184,18 @@ node scripts/build-micropython.mjs   # 编 micropython-w（npm run build 会自�
 
 ### P2 — 技术债 / 增强
 
-**P1-3 nano 移植（📋 已规划，未动手）**
+**P1-3 nano 移植（✅ 已做）**
 
-完整规划见 [`docs/NANO.md`](NANO.md)。结论先放这：
+真的 GNU nano 8.7.1 + ncurses 6.4，编译成 wasm，装在 `/usr/bin/nano` 和 `/usr/bin/pico`。
+`^O`/`^X`/`^K`/`^U`/`^W`/`^G`、多缓冲区、UTF-8 都能用；`test/nano.mjs` 21 项。
 
-- 真正的阻塞不在 nano，在**终端控制只做给了 JS 用户态**：wasm 侧没有 `termios.h`，
-  `sys/ioctl.h` 只剩 `FIONREAD`/`FIONBIO`，改窗口大小时的 `SIGWINCH` 也投递不到 wasm 进程
-- 所以第一步是 P0 探针 + P1 的 `termios/ioctl` 垫片（~1.5 天，以后 `vim`/`less` 都能用）
-- 然后 ncurses 交叉编译（时间盒 2 天），失败就切自写 mini-curses；两条路都不行才考虑 JS 重写
-- 全流程 8–9 天，二进制 ~0.5 MB
+顺带通了 wasm 用户态的终端地基（`vendor/wasi-compat/`）：`termios`/`tcgetattr`、
+`TIOCGWINSZ`、`sigaction`、`getcwd`/`realpath`、`mkstemp`、`getpwuid`。
+还修了两个真 bug：`poll_oneoff` 原来是空壳（方向键被拆成字母）、`path_filestat_get`
+读错 `st_mode` 偏移（目录被当成普通文件）。
+
+细节与限制见 [`docs/NANO.md`](NANO.md)。剩下的：SIGWINCH 到不了 wasm（改窗口后按 `^L` 重绘）、
+speller/linter/formatter 关掉（WASI 没有 fork）。
 
 ---
 

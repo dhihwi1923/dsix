@@ -1,0 +1,26 @@
+--- a/lib/getdtablesize.c	2026-02-04 16:02:16.000000000 +0800
++++ b/lib/getdtablesize.c	2026-11-28 15:18:10.572833015 +0800
+@@ -20,6 +20,17 @@
+ /* Specification.  */
+ #include <unistd.h>
+ 
++#if defined __wasi__
++/* WASI has no getrlimit and no way to probe with dup2; the DSIX kernel
++   gives every process a fixed file table.  Say so instead of dragging in
++   <sys/resource.h> and RLIM_INFINITY, neither of which exists here. */
++int
++getdtablesize (void)
++{
++  return 256;
++}
++#else
++
+ #if defined _WIN32 && ! defined __CYGWIN__
+ 
+ # include <stdio.h>
+@@ -119,3 +130,5 @@
+ }
+ 
+ #endif
++
++#endif /* !__wasi__ */

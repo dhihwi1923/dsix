@@ -118,9 +118,12 @@ export class ProcTtyFile implements IFile {
 		let t = this.tty;
 		let on = (text === '1' || text === 'on' || text === 'true' || text === '');
 		switch (this.field) {
-			case 'echo':   t.echo = on; return true;
-			case 'icanon': t.icanon = on; return true;
-			case 'isig':   t.isig = on; return true;
+			// go through setModes, not the fields: leaving raw mode is
+			// the moment the tty has to forget the full-screen
+			// program's idea of the screen (see Tty.setModes)
+			case 'echo':   t.setModes(t.icanon, on, t.isig); return true;
+			case 'icanon': t.setModes(on, t.echo, t.isig); return true;
+			case 'isig':   t.setModes(t.icanon, t.echo, on); return true;
 			case 'reset':  t.resetTerminal(); return true;
 			// size/pgrp/eof are read-only
 		}

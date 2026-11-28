@@ -266,6 +266,17 @@ if (fs.existsSync(path.join(root, 'upstream/micropython'))) {
   }
 }
 
+// GNU nano, same deal: only when upstream/ and a wasi-sdk are around.
+if (fs.existsSync(path.join(root, 'upstream/nano-8.7.1')) &&
+    fs.existsSync(path.join(root, 'upstream/ncurses'))) {
+  try {
+    execFileSync(process.execPath, [path.join(root, 'scripts/build-nano.mjs'), '--no-pack'],
+      { stdio: 'inherit' });
+  } catch (e) {
+    log('nano skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+  }
+}
+
 // pack the image for the front-end: one .data file, no extensionless
 // files in the upload, and no per-file XHR
 const packed = packFs(dist);

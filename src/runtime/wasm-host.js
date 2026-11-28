@@ -233,6 +233,11 @@
 		return ESUCCESS;
 	};
 	wasi.fd_fdstat_set_flags = function () { return ESUCCESS; };
+	// nano preserves a file's timestamps when saving in place.  The
+	// kernel can do futimes, but there is no sync trap for it yet and
+	// dropping the timestamps is harmless: the file is written either
+	// way, and `ls -l` just shows the save time.
+	wasi.fd_filestat_set_times = function () { return ESUCCESS; };
 
 	// One preopened directory, fd 3 = "/".  wasi-libc resolves every
 	// path against a preopen, so without this open() fails before it
@@ -254,7 +259,7 @@
 	function statToWasi(fd, out) {
 		var ret = syscallSync(197, fd, DATA, 0, 0, 0, 0);   // fstat64
 		if (ret < 0) return toWasi(ret);
-		var mode = s8[DATA + 16] | (s8[DATA + 17] << 8) | (s8[DATA + 18] << 16) | (s8[DATA + 19] << 24);
+		var mode = s8[DATA + 24] | (s8[DATA + 25] << 8) | (s8[DATA + 26] << 16) | (s8[DATA + 27] << 24);
 		var sizeLo = s8[DATA + 48] | (s8[DATA + 49] << 8) | (s8[DATA + 50] << 16) | (s8[DATA + 51] << 24);
 		setU32(out, 0); setU32(out + 4, 0);
 		setU32(out + 8, 0); setU32(out + 12, 0);
@@ -273,7 +278,10 @@
 		});
 		if (ret < 0) return toWasi(ret);
 		var m = DATA + 512;
-		var mode = s8[m + 16] | (s8[m + 17] << 8) | (s8[m + 18] << 16) | (s8[m + 19] << 24);
+		// struct stat64: st_mode lives at 24 (st_nlink is 16) -- reading
+		// 16 made every directory look like a regular file, and nano
+		// refuses to open anything whose parent "is not a directory"
+		var mode = s8[m + 24] | (s8[m + 25] << 8) | (s8[m + 26] << 16) | (s8[m + 27] << 24);
 		var size = s8[m + 48] | (s8[m + 49] << 8) | (s8[m + 50] << 16) | (s8[m + 51] << 24);
 		setU32(out, 0); setU32(out + 4, 0);
 		setU32(out + 8, 0); setU32(out + 12, 0);
@@ -473,9 +481,114 @@
 
 	wasi.sched_yield = function () { return ESUCCESS; };
 
+	// poll_oneoff -- stdin readiness plus a clock timeout.
+	//
+	// The old stub answered "no events, immediately" for everything,
+	// which quietly broke every program that polls: ncurses waits
+	// ESCDELAY after a lone ESC to see whether an arrow key's "[A" is
+	// following, got "nothing will ever arrive", and turned every arrow
+	// key into the letters A/B/C/D.
+	//
+	// Subscriptions this understands: clock (relative or absolute) and
+	// fd read/write.  Readiness for stdin comes from FIONREAD on the
+	// kernel's tty; everything else is treated as ready, which is true
+	// for files and for the always-writable stdout.
+	function stdinHasInput() {
+		var r = syscallSync(54, 0, 0x541b, DATA, 4, 0, 0);   // FIONREAD
+		if (r < 0) return true;
+		return (s32[DATA >> 2] | 0) > 0;
+	}
+
+	function writeEvent(out, userdata, type, nbytes) {
+		setU64(out, userdata);
+		heap8[out + 8] = 0; heap8[out + 9] = 0;      // error
+		heap8[out + 10] = type;
+		heap8[out + 11] = 0;
+		setU64(out + 16, nbytes || 0);
+		heap8[out + 24] = 0; heap8[out + 25] = 0;
+	}
+
 	wasi.poll_oneoff = function (inPtr, outPtr, nsubs, nevents) {
-		setU32(nevents, 0);
-		return ESUCCESS;
+		// A poll with nothing to watch is a pure sleep request with no
+		// deadline (select(0, NULL, NULL, NULL, NULL)); answer instead of
+		// blocking forever, or the caller never runs again.
+		if (!nsubs) {
+			setU32(nevents, 0);
+			return ESUCCESS;
+		}
+		var subs = [];
+		var waitMs = null;
+		var now = Date.now();
+
+		for (var i = 0; i < nsubs; i++) {
+			var base = inPtr + i * 48;
+			var userdataLo = u32(base);
+			var userdataHi = u32(base + 4);
+			var userdata = { lo: userdataLo >>> 0, hi: userdataHi >>> 0 };
+			var type = heap8[base + 8];
+			// WASI lays a subscription out as userdata(8), tag(1 at 8),
+			// then the variant payload aligned to 8 -- so fd is at 16
+			// and the clock timeout at 24.
+			subs.push({ type: type, userdata: userdata, fd: u32(base + 16) });
+			if (type === 0) {
+				// clock: timeout is u64 nanoseconds, flags bit0 = absolute
+				var lo = u32(base + 24) >>> 0;
+				var hi = u32(base + 28) >>> 0;
+				var ns = hi * 4294967296 + lo;
+				var absolute = (heap8[base + 40] & 1) !== 0;
+				var ms = ns / 1e6;
+				var delta = absolute ? (ms - now) : ms;
+				if (delta < 0) delta = 0;
+				if (waitMs === null || delta < waitMs) waitMs = delta;
+			}
+		}
+
+		var start = Date.now();
+		for (;;) {
+			var ready = [];
+			for (var j = 0; j < subs.length; j++) {
+				var s = subs[j];
+				if (s.type === 1) {              // fd_read
+					if (s.fd === 0 ? stdinHasInput() : true)
+						ready.push(s);
+				} else if (s.type === 2) {       // fd_write: always ready
+					ready.push(s);
+				}
+			}
+			if (ready.length) {
+				var n = 0;
+				for (var k = 0; k < ready.length; k++) {
+					var e = outPtr + k * 32;
+					writeEvent(e, ready[k].userdata, ready[k].type, 0);
+					// userdata is 64-bit; writeEvent wrote the low half
+					setU32(e, ready[k].userdata.lo);
+					setU32(e + 4, ready[k].userdata.hi);
+					n++;
+				}
+				setU32(nevents, n);
+				return ESUCCESS;
+			}
+			if (waitMs !== null && Date.now() - start >= waitMs) {
+				// the clock fired: report it, zero errors
+				var m = 0;
+				for (var q = 0; q < subs.length; q++) {
+					if (subs[q].type !== 0) continue;
+					var ev = outPtr + m * 32;
+					writeEvent(ev, subs[q].userdata, 0, 0);
+					setU32(ev, subs[q].userdata.lo);
+					setU32(ev + 4, subs[q].userdata.hi);
+					m++;
+				}
+				setU32(nevents, m);
+				return ESUCCESS;
+			}
+			// sleep 2 ms without spinning; Atomics.wait never returns
+			// "not equal" here, the value is never changed
+			var slice = 2;
+			if (waitMs !== null && waitMs - (Date.now() - start) < 2)
+				slice = 1;
+			Atomics.wait(s32, 2, 0, slice);
+		}
 	};
 
 	// ------------------------------------------------------------ start
@@ -534,6 +647,32 @@
 					refresh();
 					cwdCache = null;
 					return syscallSync(12, stagePath(ptr), 0, 0, 0, 0, 0);
+				},
+				// DSIX extension: struct winsize (like ioctl TIOCGWINSZ).
+				// WASI has no ioctl, and a curses program cannot lay out
+				// a screen without knowing the size.  The kernel can only
+				// see the staging buffer, so it answers there and we copy
+				// the 8 bytes into the program's own memory.
+				dsix_winsize: function (fd, ptr) {
+					refresh();
+					var r = syscallSync(902, fd, DATA, 0, 0, 0, 0);
+					if (r < 0) return r;
+					for (var i = 0; i < 8; i++) heap8[ptr + i] = s8[DATA + i];
+					return 0;
+				},
+				// DSIX extension: read/write the terminal's lflag word
+				// (ICANON/ECHO/ISIG).  op 0 = read into the caller's
+				// memory, 1 = write from it.  Same staging dance.
+				dsix_termios: function (fd, op, ptr) {
+					refresh();
+					if (op === 0) {
+						var r = syscallSync(903, fd, 0, DATA, 0, 0, 0);
+						if (r < 0) return r;
+						for (var i = 0; i < 4; i++) heap8[ptr + i] = s8[DATA + i];
+						return 0;
+					}
+					for (var j = 0; j < 4; j++) s8[DATA + j] = heap8[ptr + j];
+					return syscallSync(903, fd, 1, DATA, 0, 0, 0);
 				},
 			},
 			wasi_snapshot_preview1: wasi,

@@ -207,6 +207,7 @@ help      # 全部命令，按用途分组
 
 | 命令 | 说明 |
 |---|---|
+| `nano` / `pico` | **真的 GNU nano 8.7.1**（wasm + ncurses 6.4）：`^O` 保存、`^X` 退出、`^K`/`^U` 剪切粘贴、`^W` 搜索、`^G` 帮助、多缓冲区、UTF-8 |
 | `vi` | 模态编辑器：`i a A I o O`、`h j k l w b e 0 $ gg G`、`dd cc yy dw cw y$`、`x X r R s S C D J ~ p P u`、`/ ? n N`、`:w :q :wq :q! :e :set nu` |
 | `ed` | 行编辑器：地址 `. $ N /re/ ?re/ +N -N`、`a i c d p n l = j m t u`、`s/re/repl/[g]`、`g/re/cmd`、`w wq q q! r e f` |
 | `awk` | 模式-动作、`$0..$NF`、`NR NF FS OFS ORS`、数组、`if/while/for/for-in`、`print/printf`、`BEGIN/END`、范围模式、`sub gsub split match substr index length toupper tolower sprintf` |
@@ -214,9 +215,10 @@ help      # 全部命令，按用途分组
 | `more` / `less` | 分页器：space/b/enter/g/G/q，`less` 还有 `/` 搜索 |
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
 
-编辑器用法（和 busybox 一致）：
+编辑器用法：
 
 ```
+nano file.txt    # 真 GNU nano：^O 保存、^X 退出、^W 搜索、^G 帮助
 vi file.txt      # i 进入插入，Esc 回普通，:wq 保存退出
 ed -p '> ' f.txt # a 追加、. 结束、1,$p 打印、w 保存、q 退出
 ```

@@ -1,0 +1,26 @@
+/* unistd.h for DSIX.
+ *
+ * WASI has no users and no process ids, but programs ask (nano calls
+ * geteuid() to decide whether it may write a file).  The kernel runs
+ * everything as root, so these answer 0.
+ */
+#ifndef _DSIX_UNISTD_H
+#define _DSIX_UNISTD_H
+
+#include_next <unistd.h>
+#include <sys/types.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+uid_t getuid(void);
+uid_t geteuid(void);
+gid_t getgid(void);
+gid_t getegid(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* _DSIX_UNISTD_H */

@@ -92,6 +92,7 @@ function render() {
 	out += prin('Packages', (files.packages || 0) + ' (commands in /usr/bin)');
 	out += prin('Shell', (env.SHELL || '/bin/sh') + ' (dash)');
 	out += prin('Python', 'MicroPython 1.26.1 (wasm32)');
+	out += prin('Editor', 'GNU nano 8.7.1 (ncurses 6.4)');
 	out += prin('Terminal', '/dev/tty1 (serial: /dev/ttyS0)');
 	out += prin('CPU', cpuLine);
 	out += prin('Memory', mem(memTotal - memFree) + ' / ' + mem(memTotal));

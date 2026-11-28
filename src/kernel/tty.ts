@@ -58,6 +58,65 @@ function dbg(msg: string): void {
 		console.log('[tty] ' + msg);
 }
 
+/**
+ * Drop terminal escape sequences and control characters.
+ *
+ * The editor needs the *visible* text of the current line to redraw the
+ * prompt behind the cursor, and it measures that text to place the
+ * cursor.  A full-screen program (nano, vi) writes kilobytes of cursor
+ * addressing with no newline in between; keeping those bytes made the
+ * "prompt" a 4 KB blob of escapes, so the next paint redrew them and
+ * dropped the cursor on the wrong row.  Strip them at the source.
+ */
+export function stripEscapes(s: string): string {
+	let out = '';
+	for (let i = 0; i < s.length; i++) {
+		let c = s.charCodeAt(i);
+		if (c === 0x1b) {
+			let n = s.charCodeAt(i + 1);
+			if (n === 0x5b) {                  // CSI: ESC [ ... final
+				let j = i + 2;
+				while (j < s.length) {
+					let d = s.charCodeAt(j);
+					if (d >= 0x40 && d <= 0x7e)
+						break;
+					j++;
+				}
+				i = j;
+				continue;
+			}
+			if (n === 0x5d || n === 0x50) {    // OSC / DCS: to BEL or ST
+				let j = i + 2;
+				while (j < s.length) {
+					if (s.charCodeAt(j) === 0x07)
+						break;
+					if (s.charCodeAt(j) === 0x1b && s.charCodeAt(j + 1) === 0x5c) {
+						j++;
+						break;
+					}
+					j++;
+				}
+				i = j;
+				continue;
+			}
+			if (n === 0x28 || n === 0x29 || n === 0x23 || n === 0x25) {
+				i += 2;                        // ESC ( B and friends
+				continue;
+			}
+			i += 1;                            // ESC =, ESC >, ESC 7 ...
+			continue;
+		}
+		if (c === 0x0a) {
+			out += '\n';                       // line breaks delimit the prompt
+			continue;
+		}
+		if (c < 0x20 || c === 0x7f)
+			continue;                          // other control characters
+		out += s[i];
+	}
+	return out;
+}
+
 function utf8Decode(data: Uint8Array): string {
 	// TextDecoder is available in every browser we target; the manual
 	// path is only a fallback (and it must not be latin1, or every
@@ -261,7 +320,7 @@ export class Tty {
 	 * string and are ignored when rendering).
 	 */
 	private trackScreenLine(bytes: Uint8Array): void {
-		let text = decodeUtf8(bytes, this);
+		let text = stripEscapes(decodeUtf8(bytes, this));
 		let idx = text.lastIndexOf('\n');
 		if (idx >= 0) {
 			this.lastLineText = text.slice(idx + 1);
@@ -332,8 +391,13 @@ export class Tty {
 			this.queue.push(new Buffer(raw));
 			this.queuedBytes += raw.length;
 		}
-		if (icanon && this.editor)
+		if (icanon && this.editor) {
+			// Whatever the full-screen program left on the last line is
+			// not a prompt: forget it, and make the editor start a fresh
+			// paint instead of moving relative to where it used to be.
+			this.lastLineText = '';
 			this.editor.reset();
+		}
 		if (!icanon)
 			this.releaseReader();
 	}

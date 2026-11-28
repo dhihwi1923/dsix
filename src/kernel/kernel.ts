@@ -583,6 +583,51 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 				task.sigintAck = true;
 			sysret(had);
 		},
+		902: (fd: number, bufp: number): void => { // dsix: struct winsize
+			let f = task.files[fd];
+			if (!f)
+				return sysret(-constants.EBADF);
+			if (!isTtyFile(f))
+				return sysret(-constants.ENOTTY);
+			let tty: any = (<any>f).tty;
+			let heap = task.heapu8;
+			// struct winsize { ws_row, ws_col, ws_xpixel, ws_ypixel }
+			heap[bufp] = tty.rows & 0xff;
+			heap[bufp + 1] = (tty.rows >> 8) & 0xff;
+			heap[bufp + 2] = tty.cols & 0xff;
+			heap[bufp + 3] = (tty.cols >> 8) & 0xff;
+			for (let i = 4; i < 8; i++)
+				heap[bufp + i] = 0;
+			sysret(0);
+		},
+		903: (fd: number, op: number, ptr: number): void => { // dsix: termios lflag
+			let f = task.files[fd];
+			if (!f)
+				return sysret(-constants.EBADF);
+			if (!isTtyFile(f))
+				return sysret(-constants.ENOTTY);
+			let tty: any = (<any>f).tty;
+			let heap = task.heapu8;
+			if (op === 0) {
+				// only the bits a console actually has; everything
+				// else (IXON, OPOST, ...) is reported as the kernel's
+				// fixed defaults so programs stop probing for it
+				let lflag = 0x1 | 0x2 | 0x8 | 0x10 | 0x20 | 0x8000;
+				if (!tty.isig) lflag &= ~0x1;
+				if (!tty.icanon) lflag &= ~0x2;
+				if (!tty.echo) lflag &= ~(0x8 | 0x10 | 0x20);
+				heap[ptr] = lflag & 0xff;
+				heap[ptr + 1] = (lflag >> 8) & 0xff;
+				heap[ptr + 2] = (lflag >> 16) & 0xff;
+				heap[ptr + 3] = (lflag >> 24) & 0xff;
+				return sysret(0);
+			}
+			let lflag = heap[ptr] | (heap[ptr + 1] << 8) | (heap[ptr + 2] << 16) |
+				(heap[ptr + 3] << 24);
+			tty.setModes(!!(lflag & 0x2), !!(lflag & 0x8), !!(lflag & 0x1));
+			task.ttyRawMode = !(lflag & 0x2);
+			sysret(0);
+		},
 		330: (fd1: number, fd2: number, flags: number): void => { // dup3
 			sys.dup3(task, fd1, fd2, flags, sysret);
 		},

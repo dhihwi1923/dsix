@@ -1348,7 +1348,11 @@
     if (!imeInput) return;
     const text = imeInput.value;
     if (!text && !withEnter) return;       // nothing to insert
-    pasteToTerminal(withEnter ? text + '\n' : text);
+    // A terminal's Enter key is CR, not LF.  The shell accepts either,
+    // but full-screen programs do not: in nano 0x0A is ^J (justify),
+    // so pasting "...\n" justified the paragraph instead of ending the
+    // line.
+    pasteToTerminal(withEnter ? text + '\r' : text);
     imeInput.value = '';
   }
 

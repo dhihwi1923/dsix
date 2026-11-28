@@ -36,6 +36,10 @@ SharedArrayBuffer:   undefined
 | 多虚拟控制台 | 已实现（内核 + 前端），**默认隐藏**，`?consoles=1` 打开；每个标签一套 tty + shell + 作业控制 |
 | 行编辑器重绘 | 改成按行列相对移动，长按方向键不再复制整行 |
 | IME 桥 | fcitx 首次组合丢字时的兜底转发（等真机验证） |
+| **GNU nano** | 真的 nano 8.7.1 + ncurses 6.4 编成 wasm；terminfo 编进库里，`^O`/`^X`/`^W` 都是原版行为 |
+| **wasi 终端垫片** | `vendor/wasi-compat/`：termios、`ioctl(TIOCGWINSZ)`、sigaction、getcwd/realpath、mkstemp、getpwuid |
+| **`poll_oneoff`** | 真实现了（stdin 用 FIONREAD，时钟订阅按时超时）。原来返回「永远没有事件」，方向键被 ncurses 拆成字母 |
+| **`st_mode` 偏移** | `path_filestat_get` 读的是 `st_nlink`（16）而不是 `st_mode`（24），目录被当成普通文件 |
 
 ## 已完成的改造
 

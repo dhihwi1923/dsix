@@ -11,6 +11,7 @@ var SECTIONS = [
 		['export V=1', 'set an environment variable'],
 	]],
 	['view / edit', [
+		['nano FILE', 'GNU nano: ^O save, ^X exit, ^W search, ^G help'],
 		['vi FILE', 'modal editor: i insert, Esc normal, :wq save, :q quit'],
 		['ed [-p PS] FILE', 'line editor: a append, . end, 1,$p print, w write, q quit'],
 		['less / more FILE', 'pager: space/b, g/G, /search, q'],

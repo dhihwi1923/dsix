@@ -4,7 +4,11 @@
 
 ## 编辑器
 
-`vi` · `ed` · `sed`
+`nano` · `pico` · `vi` · `ed` · `sed`
+
+`nano` / `pico` 是**真的 GNU nano 8.7.1**（wasm + ncurses 6.4，terminfo 编进库里）：
+`^O` 保存、`^X` 退出、`^K`/`^U` 剪切粘贴、`^W` 搜索、`^G` 帮助、多缓冲区、UTF-8。
+细节与限制见 [NANO.md](NANO.md)。
 
 ## 文本
 

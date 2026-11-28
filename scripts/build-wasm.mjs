@@ -32,11 +32,21 @@ export function findWasiSdk() {
 	return null;
 }
 
+const compatDir = path.join(root, 'vendor/wasi-compat');
+// every C program links the DSIX termios/ioctl shim: wasi-libc has no
+// <termios.h> at all, and a program may `#include <termios.h>` deep in a
+// dependency (ncurses does).  Two kilobytes, no surprises.
+const compatSrc = fs.readdirSync(compatDir)
+	.filter((f) => f.endsWith('.c'))
+	.sort()
+	.map((f) => path.join(compatDir, f));
+
 function compile(emcc, src, outDir, isCxx = false) {
 	const base = path.basename(src, '.c');
 	const wasm = path.join(outDir, '.' + base + '.wasm');
 	execFileSync(emcc, [
-		src, '-Os',
+		src, ...compatSrc, '-Os',
+		'-I', path.join(compatDir, 'include'),
 		...(isCxx ? ['-fno-exceptions'] : []),
 		'-o', wasm,
 		'-Wl,--strip-all',
@@ -72,7 +82,9 @@ export const knownImports = new Set([
 	'sched_yield', 'poll_oneoff',
 	// added for MicroPython
 	'fd_sync', 'path_rename', 'path_readlink', 'dsix_tty_raw',
+	'fd_filestat_set_times',
 	'dsix_getcwd', 'dsix_chdir', 'dsix_interrupt',
+	'dsix_winsize', 'dsix_termios',
 ]);
 
 export function buildWasmPrograms(outDir, log = () => {}) {

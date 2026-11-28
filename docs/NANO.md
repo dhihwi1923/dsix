@@ -1,220 +1,123 @@
-# 移植 nano：规划
+# GNU nano：移植完成
 
-> 状态：**只有规划，没有动手**。本文所有「缺什么」都是在这棵树上实测的，不是猜的。
+> 状态：**能用了**。`nano` / `pico` 在 DSIX 里是真的 GNU nano 8.7.1，编译成 wasm，
+> 链的是真的 ncurses 6.4，不是 JS 仿的编辑器。
 
-目标：`nano` 成为 DSIX 里第一个**真正的 curses 程序**——不是 JS 模拟的全屏编辑器，
-而是编译成 wasm、跑在 worker 里、通过 tty 与 xterm 对话的原版 nano。
+![nano 在 DSIX 里](release/nano.png)
 
-非目标：`vim`（它要的 syscall 面比 nano 大一圈）、语法高亮的完整上游 nanorc、
-中文输入法在 nano 内联（现在走「中」输入框粘贴，够用）。
+```
+$ nano /tmp/note.txt
+  GNU nano 8.7.1                          /tmp/note.txt                        Modified
+你好，世界
+hello from nano
+^G Help   ^O Write Out   ^F Where Is   ^K Cut   ^T Execute   ^C Location   M-U Undo
+```
 
----
+## 怎么跑起来的
 
-## 1. 现状：有什么，缺什么
+三条链，缺一不可：
 
-### 已经有
+```
+wasi-sdk clang ──► nano 8.7.1 源码 ─┐
+                                   ├──► nano.wasm (567 KB) ──► wasm-host.js ──► /usr/bin/nano
+ncurses 6.4 ──► libncursesw.a ─────┘
+     ▲
+     └── terminfo 编进库里（--with-fallbacks），浏览器里没有 /usr/share/terminfo
+```
 
-| 能力 | 位置 | 对 nano 的意义 |
+| 部件 | 位置 | 说明 |
 |---|---|---|
-| 每进程一个 Worker + 同步 syscall | `src/runtime/wasm-host.js` | read(2) 阻塞可用，全屏程序的基本盘 |
-| tty 真设备（icanon/echo/isig、^C、^Z、窗口大小） | `src/kernel/tty.ts` | 行规程是真的，不是前端假装的 |
-| 控制面 `/proc/tty/{icanon,echo,isig,size,reset}` | `src/kernel/procfs.ts` | JS 版 `vi` 就是靠这个进 raw 的 |
-| `ioctl(TCGETS/TCSETS/TIOCGWINSZ)` | `src/kernel/kernel.ts:1878` | 但**只服务 JS/emscripten 路径**，wasm 进程到不了 |
-| resize → `SIGWINCH` | `kernel.ts:2424` | 发给了前台 pid，但 wasm 进程收不到信号 |
-| wasm 工具链（wasi-sdk 34 / clang 23） | `scripts/build-wasm.mjs` | 和 13 个 C 工具、MicroPython 同一条流水线 |
-| `isatty(0)` 返回真 | `wasm-host.js:166`：`fd_fdstat_get` 对 fd<3 报字符设备 | nano 不会在启动时就喊 "not a terminal" |
-| `wcwidth` 可用 | `libc.a` 里有 `wcwidth.c.obj`（CJK 占两列） | 中文排版靠它 |
+| nano 源码 | `upstream/nano-8.7.1`（不入库） | `scripts/fetch-nano.mjs` 下载 + 打补丁 |
+| ncurses | `upstream/ncurses`（不入库，v6.4） | 交叉编译成 `libncursesw.a` + `libtinfow.a` |
+| 补丁 | `vendor/nano/nano-wasi.patch` | 只有一处：`getdtablesize()` 在 WASI 上不能碰 `getrlimit` |
+| 终端垫片 | `vendor/wasi-compat/` | 见下 |
+| 构建 | `scripts/build-nano.mjs` | `npm run build` 会自动调，没有 upstream 就跳过 |
 
-### 缺（实测，逐条有出处）
+## wasi 缺的那一层（这才是真正的工作量）
 
-| 缺口 | 证据 | 影响 |
-|---|---|---|
-| **没有 `termios.h`** | `share/wasi-sysroot/include/wasm32-wasip1/` 里没有，只有 `sys/ttydefaults.h` | ncurses/nano 的第一步 `#include <termios.h>` 就过不去 |
-| **`sys/ioctl.h` 只有 `FIONREAD`/`FIONBIO`** | WASI 分支只 include `__header_sys_ioctl.h`，那里一共 3 个声明；`ioctl` 的实现返回 ENOTTY | `TIOCGWINSZ`、`struct winsize` 都不存在，拿不到行列 |
-| **WASI 没有 ioctl** | WASI preview1 规范里就没有 | 只能靠 DSIX 私有 trap 补 |
-| **收不到 SIGWINCH** | `signal()` 对 wasm 任务只处理 SIGINT（`pendingSigint`） | 改窗口大小后 nano 不知道，画面错位 |
-| **没有 terminfo** | 没有 `ncurses` 包，`/usr/share/terminfo` 也没有 | 真 ncurses 要么带 fallback 表，要么自带数据库 |
-| **`TCSETS` 是空实现** | `kernel.ts:1897` 注释写着「keep the fixed defaults dash cares about」 | 就算 C 程序走到 kernel.ioctl，也设不了 raw |
+wasi-libc 没有终端概念，ncurses 和 nano 一碰到就编译不过。`vendor/wasi-compat/`
+用 `#include_next` 包住真头文件，只补缺的那些声明，实现全部落在两个新 trap 上：
 
-一句话：**nano 需要的那层「终端控制」，现在只有 JS 用户态有（`/proc/tty/*`），
-wasm 用户态没有。** 这是整件事的核心工作量，不是 nano 本身。
+| 文件 | 补什么 |
+|---|---|
+| `include/termios.h` + `dsix_termios.c` | `struct termios`、`tcgetattr`/`tcsetattr`/`cfmakeraw`（trap 903：读写 lflag 的 ICANON/ECHO/ISIG） |
+| `include/sys/ioctl.h` | `TIOCGWINSZ`、`struct winsize`（trap 902） |
+| `include/signal.h` + `dsix_signal.c` | `sigset_t`、`struct sigaction`、`sigaction`/`sigprocmask`/`kill`（wasi-libc 只有 `signal()`/`raise()`） |
+| `include/pwd.h` + `dsix_pwd.c` | `getpwuid`/`getpwnam`/`getpwent`、`getuid`/`geteuid`、`getlogin`、`clock` |
+| `include/unistd.h` + `dsix_fs.c` | `getcwd`/`chdir`/`realpath`（trap 183/12） |
+| `include/stdlib.h` + `dsix_tmp.c` | `mkstemp`/`mkstemp`/`mkdtemp`（WASI 把临时目录整块藏了，但 DSIX 有 /tmp） |
+| `include/sys/wait.h` | `WIFEXITED` 一族（真 fork 不存在，speller 已关掉） |
 
----
-
-## 2. 三条路
-
-| | A. 真 nano + 真 ncurses | B. 真 nano + 自写 mini-curses | C. JS 重写一个 nano |
-|---|---|---|---|
-| 是什么 | 交叉编译 ncurses 6.5 + nano 8.x | nano 源码不动，只提供 ~30 个 curses 函数 | 照 `vi.js` 的路子写 ~1000 行 JS |
-| 保真度 | 最高（键位、帮助、nanorc 都原样） | 高（nano 的源码和逻辑原样，只差显示层） | 低（只是长得像） |
-| 主要风险 | ncurses 交叉编译（terminfo、configure 自检） | 30 个函数的语义要对（`doupdate` 的差分、滚动、颜色） | 无技术风险，但「不是移植」 |
-| 体积 | binary ~250 KB + terminfo ~40 KB | binary ~250 KB + mini-curses ~20 KB | ~40 KB |
-| 工期 | 8–10 天 | 6–8 天 | 3–4 天 |
-
-**推荐 A 为主、B 为退路**：先花 2 天试 ncurses，成不成都有明确信号（链接错误是显式的）；
-不成再切 B——B 的工作量集中在 mini-curses，而它能同时喂给以后的 `less`/`vim`。
-C 不做，除非 A、B 都翻车：这个项目的卖点就是「真的在跑 C 程序」，再写一个 JS 编辑器没有意义。
-
-无论走哪条，**P1 的 termios 垫片都要做**，它是三条路的公共地基。
-
----
-
-## 3. 分阶段
-
-工期按 6 小时/天。每阶段都有「放弃条件」，避免陷进一个坑里出不来。
-
-### P0 · 探针（0.5 天）
-
-不碰 nano，先证明「wasm 程序能不能控制这个终端」。
-
-- `src/c/probe-tty.c`：用 `/proc/tty/icanon` 进 raw、读 `/proc/tty/size`、
-  写 alt screen（`\x1b[?1049h`）、画一个框、解方向键、退出时 `reset`。
-- 用 `wasi-sdk` 编，塞进 `dist/fs/usr/bin`，在页面上跑。
-
-**验收**：方向键能移动光标，`^C` 不炸，退出后终端恢复正常。
-**产出**：一份真实的「wasm 侧缺哪些符号」清单（现在只是推断）。
-
-### P1 · termios / ioctl 垫片（1 天）
-
-这是全项目复用价值最高的一块。
-
-新增：
+这些不是一次性胶水：任何要跑在 DSIX 里的 C 程序都能用（`npm run cc` 编的程序也会
+自动链上）。`ttyinfo` 就是为验证它们写的工具：
 
 ```
-vendor/wasi-compat/include/termios.h        # struct termios、TCGETS/TCSETS、ICANON/ECHO/ISIG、VMIN/VTIME
-vendor/wasi-compat/include/sys/ioctl.h      # TIOCGWINSZ、struct winsize
-vendor/wasi-compat/dsix_termios.c           # tcgetattr/tcsetattr/cfmakeraw/isatty/ioctl(~200 行)
+$ ttyinfo
+winsize  rows=30 cols=102
+termios  icanon=1 echo=1 isig=1 vmin=1 vtime=0
+isatty   0=1 1=1 2=1
 ```
 
-内核新增两个 trap（和现有 900/901 一个风格）：
+## 顺手修掉的两个内核/host bug
 
-| trap | 参数 | 返回 |
-|---|---|---|
-| 902 `dsix_winsize` | ptr | 写 `{rows, cols}` 两个 u16 |
-| 903 `dsix_termios` | op, ptr | op=0 读、op=1 写；结构体就是 c_lflag 一个 u32（够 nano 用） |
+移植过程中撞见的，都不是 nano 特有的：
 
-顺带修一个真 bug：`kernel.ts` 的 `TCSETS` 目前忽略入参，改成按 ICANON/ECHO/ISIG 位
-真的调 `tty.setModes()`——JS 工具也能因此获得真正的 termios。
+1. **`poll_oneoff` 原来是个空壳**（直接返回「没有事件」）。任何用 `select`/`poll`
+   的程序都会看到「永远没有输入」——ncurses 等 ESC 后面的 `[A` 等不到，把方向键
+   拆成字母 `A`/`B`/`C`/`D`。现在真做了：stdin 用 `FIONREAD` 查队列，时钟订阅按时
+   超时，`Atomics.wait` 睡眠不空转。**顺带发现 WASI 的 subscription 布局是
+   `userdata(8) | tag(1) | padding | payload(16)`，我一开始按 8 取 fd，全是错的。**
+2. **`path_filestat_get` 读错了 `st_mode` 的偏移**（读 16 = `st_nlink` 而不是 24），
+   于是所有目录都被当成普通文件，nano 启动就报 `Path '.' is not a directory`。
+   也修了。
+3. **全屏程序退出后光标位置错乱**：tty 记「当前行是什么」（用来重绘提示符），
+   把全屏程序的输出也算进去了——那些输出几 KB 没有换行、全是转义序列，于是下一次
+   重绘把整坨转义序列又写了一遍，光标飞到别的行、屏幕被 `\x1b[J` 抹掉。现在
+   `trackScreenLine` 会先剥掉转义序列，并且任何 raw→cooked 的切换（exit、`/proc/tty/*`、
+   wasm 的 `tcsetattr`）都会清掉这份记录并让行编辑器重新起笔。vi/less/top/nano 都验过。
 
-**验收**：`probe-tty.c` 不再碰 `/proc`，全是标准 `tcgetattr/tcsetattr/ioctl`，
-行为与 P0 版本一致。
-**放弃条件**：无。这块没有不确定性。
+## 现在能做什么
 
-### P2 · ncurses（3 天，时间盒 2 天到「能 link」）
+- 打开 / 新建 / 另存为，`^O` 保存、`^X` 退出（有改动会问）
+- 方向键、Home/End、PgUp/PgDn、`^K` 剪切、`^U` 粘贴、`^W` 搜索、`^\` 替换
+- `^G` 帮助页（就是上面那份快捷键表）、`^C` 显示光标位置、`^/` 跳行
+- 多缓冲区（`M-<` / `M->`）、`^R` 读文件、`^T` 执行外部命令（WASI 没有 fork，会报错，见下）
+- 中文：UTF-8 输入、按两列宽排版，配合工具栏的「中」输入框还能从手机输入法粘进来
+- `pico` 是指向同一个程序的别名（nano 的 pico 兼容模式）
 
-```sh
-./configure --host=wasm32-wasip1 \
-  --without-shared --without-cxx --without-cxx-binding --without-ada \
-  --disable-db-install --with-fallbacks=ansi,vt100,xterm,linux \
-  --disable-home-terminfo --enable-widec
-```
+## 关掉了什么（诚实清单）
 
-坑按经验排好序：
+| 关掉 | 原因 |
+|---|---|
+| `--disable-speller/linter/formatter` | 这三样要 `fork()` + `waitpid()` 去跑外部命令，WASI 没有进程 |
+| `--disable-libmagic` | libmagic 需要读 /usr/share/misc/magic，体积也大 |
+| `--disable-nls` | 没有 gettext 目录，中文界面本来也没有翻译 |
+| SIGWINCH | 内核会发，但 wasm 进程收不到信号。改窗口大小后画面不会自动重排，按 `^L` 重绘 |
+| `^Z` 挂起 | raw 模式关掉 isig，`^Z` 只是普通字节；用 `^X` 退出 |
 
-1. **terminfo**：`--with-fallbacks` 会调 `tic` 生成 `.c`，交叉编译时 tic 必须是构建机原生的
-   （`BUILD_CC=cc`），否则 configure 中途挂。
-2. **configure 自检**：大量 `AC_RUN_IFELSE` 在交叉编译下会猜错，要预设 `cf_cv_*`。
-   先按「猜错就改」推进，把每个变量记在 `vendor/ncurses/cross.mk` 里。
-3. **链接期符号**：`fork`/`exec`/`setitimer` 之类 ncurses 只在特定功能里用，
-   用 `--disable-*` 关掉，别硬补。
+## 测试
 
-**验收**：`ncurses-smoke.c`（画框 + `wgetch` + 颜色）能跑，`nm` 出来的未定义符号清零。
-**放弃条件**：第 2 天结束还 link 不过，直接切 P2′，不再投时间。
-
-### P2′ · mini-curses（2–3 天，仅在 P2 失败时）
-
-`vendor/minicurses/minicurses.c`，只实现 nano 真正调用的那部分：
-
-- 屏幕模型：`WINDOW` = `{rows, cols, cell[]}`，`cell = {ch, attr}`
-- 输出：整屏与上一帧做差分，只发变化的格子（不做差分就是每次按键刷 2 KB，会闪）
-- 输入：`wgetch` 解 `ESC [ A/B/C/D`、`ESC O P..S`、UTF-8 多字节、`timeout()` 语义
-- 颜色：`start_color/init_pair/wattron(COLOR_PAIR)` → 8 色 ANSI
-- 其余：`initscr/endwin/cbreak/noecho/keypad/curs_set/wmove/waddch/wclrtoeol/wrefresh/
-  wnoutrefresh/doupdate/winsdelln/wscrl/scrollok/has_colors/use_default_colors/set_escdelay`
-
-符号表不靠猜：`nm -u nano.o` 反推，缺一个补一个。
-
-**验收**：同 P2 的 smoke 程序跑通。
-**代价**：不是真 ncurses，将来 `vim` 还得再来一次；但 mini-curses 本身能复用。
-
-### P3 · nano 本体（2 天）
-
-```sh
-./configure --host=wasm32-wasip1 \
-  --disable-nls --disable-browser --disable-libmagic \
-  --enable-utf8 --disable-color      # 颜色跑通后再打开
-```
-
-- 文件：`/usr/bin/nano` + `/usr/bin/pico`（nano 的别名）、`/etc/nanorc`（精简）、
-  可选 `/usr/share/nano/*.nanorc`（语法高亮，+200 KB，先不做）
-- 环境：`EDITOR=nano`、`VISUAL=nano`；`help` 输出里加一行
-- sandbox 模式（无 SAB）：和 MicroPython 一样，直接报「需要完整体验」而不是挂死
-
-**验收**：`nano /tmp/a.txt` → 打字 → `^O` 保存 → `^X` 退出 → `cat` 内容对。
-
-### P4 · 集成与测试（1 天）
-
-- `scripts/build-nano.mjs`（照 `build-micropython.mjs` 的骨架：`--no-pack`、strip、wrap）
-- `scripts/build-wasm.mjs` 的 `knownImports` 补新 trap
-- `scripts/fetch-nano.mjs`（和 `fetch-micropython.mjs` 一样走镜像、pin tag、打 patch）
-- `test/nano.mjs`，≥20 项：
+`test/nano.mjs`，21 项，覆盖：版本号、curses 渲染、打字、`^O`/`^X`、退出后终端恢复、
+`cat` 验证落盘、方向键 + End、`^W` 搜索、`^G` 帮助、未保存确认、中文保存、`pico` 别名。
 
 ```
-打开/保存/另存为、方向键与 Home/End、^K 剪切 + ^U 粘贴、^W 搜索、^G 帮助页、
-^C 显示光标位置、^X 未保存时询问、退出后 stty 状态恢复（icanon/echo 真的回来了）、
-中文（多字节）输入与删除、1000 行文件滚动、resize 后重绘、只读文件、不存在的路径
+node scripts/fetch-nano.mjs    # 一次性：下载 nano + 克隆 ncurses
+npm run build                  # 自动编 ncurses + nano，装进 fs.data
+node test/nano.mjs
 ```
 
-- `docs/TOOLS.md`、README 工具表、`neofetch` 里加 `Editor: nano 8.x`
-
-### P5 · 打磨（1 天）
-
-截图（`release/nano.png`）、`tour` 里加一步、`docs/MICROPYTHON.md` 那一套状态文档照抄一份
-`docs/NANO.md`（即本文的「已实现」版）。
-
----
-
-## 4. 风险
-
-| 风险 | 概率 | 影响 | 缓解 |
-|---|---|---|---|
-| ncurses 交叉编译卡死 | 中 | 高 | 时间盒 2 天，切 P2′ |
-| terminfo 选错终端类型 | 中 | 中 | `TERM=xterm-256color` + fallbacks 里含 xterm |
-| 收不到 SIGWINCH → 改窗口后花屏 | 高 | 中 | shim 在 `getch` 超时时轮询尺寸，变了就返回 `KEY_RESIZE`（ncurses 认这个键） |
-| 宽字符宽度错（中文占 1 列） | 中 | 中 | wasi-libc 有 `wcwidth`；nano 用 `wcwidth` 排版，先单独验一行中文 |
-| wasm32 4 GB 上限 | 低 | 低 | nano 把整个文件读进内存，>200 MB 会炸；文档写明 |
-| `^Z` 在 nano 里不挂起 | 高 | 低 | raw 模式关掉 isig 就是普通字节；文档写「用 ^X 退出」 |
-
----
-
-## 5. 预算
+## 体积
 
 | 项 | 大小 |
 |---|---|
-| nano (wasm, stripped) | ~250 KB |
-| ncurses (静态链进去) | ~200 KB |
-| terminfo fallbacks | ~40 KB |
-| **合计** | **~0.5 MB**，`fs.data` 从 9.5 MB → 10 MB |
+| `nano.wasm`（strip 后） | 567 KB |
+| 其中 ncurses + terminfo | ~250 KB |
+| 安装后的包装文件（base64） | ~760 KB × 2（nano + pico） |
 
-相对现在 10.7 MB 的 `toy.zip`，还在 50 MB 限内，没有压力。
+`fs.data` 从 9.7 MB 涨到 11.3 MB，`toy.zip` 12.5 MB，离 50 MB 上限还很远。
 
----
+## 下一站
 
-## 6. 不做
-
-- `vim` / `neovim`：要 `fork`、`ioctl` 全家桶、更多信号，nano 之后再说
-- 语法高亮的完整 upstream nanorc 集（先 `/etc/nanorc` 一页）
-- nano 内联中文输入法（「中」输入框粘贴已经能用，真机再谈）
-- 鼠标支持（`--enable-mouse` 要 xterm 的 SGR 鼠标协议，tty 侧没做）
-- 把 ncurses 做成系统库给别的程序用（先静态链进 nano，稳定后再抽）
-
----
-
-## 7. 如果只想知道「多久」
-
-- 顺利（ncurses 一次过）：**8 天**
-- 不顺（切 mini-curses）：**9 天**
-- 只做 P0+P1（终端控制打通，不做编辑器）：**1.5 天**，而且这部分以后 `vim`/`less` 都能用
-
-建议先批 P0+P1：它把「wasm 程序能不能控制终端」这个不确定性一次性消掉，
-后面无论做 nano 还是别的全屏程序，都站在同一条地基上。
+按 [`docs/NANO.md`](NANO.md) 原来的计划，接下来才是 `vim`——它要的 syscall 面比 nano
+大一圈（`fork`、真信号、更多 ioctl）。不过地基已经是通的了：`termios`、`ioctl`、
+`poll`、`sigaction` 现在都有真的实现在那。
