@@ -67,9 +67,7 @@ var SECTIONS = [
 		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
 	]],
 	['games', [
-		['ttytris', 'Tetris: arrows move/drop, s/d rotate, r hold, q quit'],
-		['tt [-l N]', 'the 1989 Tetris: , and . move/rotate, space drops, q quits'],
-		['tetris [-l N]', 'bsd-games Tetris: j/k/l, space drops, q quits'],
+		['tetris [-l N]', 'Tetris (bsd-games): j/k/l, space drops, q quits'],
 		['2048 [SCHEME]', '2048: arrows or wasd, q then y to quit'],
 		['cmatrix [-abrv]', 'the matrix rain: q or ^C to quit'],
 		['primes [START [STOP]]', 'bsd-games: the primes in a range'],

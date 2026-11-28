@@ -32,14 +32,6 @@ const log = (m) => console.log('fetch-games: ' + m);
 fs.mkdirSync(gamesDir, { recursive: true });
 
 const REPOS = [
-	{
-		name: 'ttytris', repo: 'm-bartlett/ttytris',
-		commit: '0af0d5c7aa64ac6dba18f05a698d89ad2e7f016c',
-		// 'q' does not quit upstream: it plays the game-over animation and
-		// then keeps the loop running.  The patch makes it leave the loop.
-		patch: 'vendor/games/ttytris-quit.patch',
-		marker: 'so \'q\' did not quit',
-	},
 	{ name: '2048', repo: 'mevdschee/2048.c', commit: '90343eb209e84fa9687d596f5d5eecfdf7d4df51' },
 	{ name: 'cmatrix', repo: 'abishekvashok/cmatrix', commit: '5c082c64a1296859a11bee60c8c086655953a416' },
 ];
@@ -96,39 +88,6 @@ function fetchBsdgames() {
 	log(BSDGAMES.name + ' ready');
 }
 
-// ---- vendored tarballs ------------------------------------------------
-// tt has no repository to pin: the tarball in the tree is the source of
-// record (it came from the author, not from a mirror).
-const TARBALLS = [
-	{
-		name: 'tt-15.1',
-		file: 'vendor/src/tt-15.1.tar.gz',
-		sha256: '523544242bc780167d4bd770c5b1b8550de6a29edd6dcfa11d2da4286509eb54',
-		patch: 'vendor/games/tt-dsix.patch',
-		marker: 'DSIX: /var/games',
-	},
-];
-
-function fetchTarball(t) {
-	const dst = path.join(gamesDir, t.name);
-	if (fs.existsSync(dst) && !force) { log(t.name + ' already exists (--force to re-fetch)'); return; }
-	fs.rmSync(dst, { recursive: true, force: true });
-	const src = path.join(root, t.file);
-	const sum = crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
-	if (sum !== t.sha256) {
-		console.error('fetch-games: ' + t.file + ' has the wrong checksum');
-		process.exit(1);
-	}
-	log('extracting ' + t.file);
-	execFileSync('tar', ['xzf', src, '-C', gamesDir], { stdio: 'inherit' });
-	if (!fs.existsSync(dst)) {
-		console.error('fetch-games: ' + t.file + ' had an unexpected layout');
-		process.exit(1);
-	}
-	applyPatch(dst, t.patch, t.marker);
-	log(t.name + ' ready');
-}
-
 /** Does any file under dir contain needle? (small trees only) */
 function treeContains(dir, needle) {
 	for (const name of fs.readdirSync(dir)) {
@@ -170,6 +129,5 @@ function fetchRepo(r) {
 }
 
 for (const r of REPOS) fetchRepo(r);
-for (const t of TARBALLS) fetchTarball(t);
 fetchBsdgames();
 log('done');

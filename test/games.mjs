@@ -1,6 +1,7 @@
-// The arcade three: ttytris (Tetris), 2048 and cmatrix.  All three are
-// real wasm binaries (scripts/build-games.mjs) driving the same tty as
-// nano: raw mode, a timer, keys, and a clean return to the shell.
+// The arcade pair: 2048 and cmatrix (Tetris lives in the bsd-games
+// suite now).  Both are real wasm binaries from scripts/build-games.mjs
+// driving the same tty as nano: raw mode, a timer, keys, and a clean
+// return to the shell.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 import { isKnownNoise } from './noise.mjs';
 
@@ -57,85 +58,11 @@ await wait(/^[$#]\s?$/m, 30000);
 // a timeout responded to a real keyboard, while 2048 -- a plain blocking
 // read -- did.  Until that is understood the suite skips instead of
 // failing; `node scripts/build-games.mjs` installs them for a run.
-if (!(await fileExists('/usr/bin/ttytris'))) {
+if (!(await fileExists('/usr/bin/2048'))) {
 	console.log('SKIP 游戏没有装进镜像（INSTALL_GAMES = false）');
 	await browser.close();
 	process.exit(0);
 }
-
-// ---- ttytris ---------------------------------------------------------
-// The score is the observable: tint drew blocks as coloured blanks, so
-// text alone cannot tell whether a key did anything.
-const scoreOf = async () => {
-	const lines = (await screen()).split('\n');
-	for (let i = 0; i < lines.length; i++) {
-		if (!/SCORE/.test(lines[i])) continue;
-		const m = /^\s*(\d+)\s+(\d{7})\s+(\d+)\s*$/.exec(lines[i + 1] || '');
-		if (m) return { level: +m[1], score: +m[2], lines: +m[3] };
-	}
-	return null;
-};
-
-await page.keyboard.type('ttytris', { delay: 2 });
-await page.keyboard.press('Enter');
-check(await wait(/LEVEL/, 15000), 'ttytris 画出 LEVEL / SCORE / LINES 表头');
-check(await wait(/LINES/), '右侧能看到下一个方块队列（curses 子窗口）');
-const start = await scoreOf();
-check(start !== null && start.score === 0, '开局 0 分（' + JSON.stringify(start) + '）');
-const playing = await ttyState();
-check(!playing.icanon && !playing.echo, '游戏期间终端是 raw（icanon/echo 关掉）');
-await page.screenshot({ path: 'test/games-ttytris.png' });
-
-// ↑ is a hard drop: the score must move, which only happens if the key
-// reached the program (ttytris redraws blocks as coloured blanks)
-await page.keyboard.press('ArrowUp');
-await page.waitForTimeout(800);
-const dropped = await scoreOf();
-check(dropped !== null && dropped.score > start.score,
-	'按 ↑ 硬降，分数从 ' + start.score + ' 涨到 ' + (dropped && dropped.score));
-
-// q quits: upstream played the game-over animation and carried on, so
-// vendor/games/ttytris-quit.patch makes it leave the loop instead
-const promptBeforeQuit = await promptCount();
-await page.keyboard.press('q');
-check(await settle(25000, promptBeforeQuit),
-	'q 退出回到 shell（上游这里只放动画，patch 之后才真退）');
-const after1 = await ttyState();
-check(after1.icanon && after1.echo, '退出后终端回到 cooked（' + JSON.stringify(after1) + '）');
-
-// ---- tt ---------------------------------------------------------------
-// The 1989 original.  Keys are ',', '/', '.', space -- arrows do nothing,
-// which is the program, not the port.  'q' saves the score and asks
-// "Again?"; answering 'q' there exits.
-const ttScore = async () => {
-	const line = (await screen()).split('\n').find((l) => /Score:/.test(l));
-	const m = line && /Score:\s+(\d+)/.exec(line);
-	return m ? +m[1] : null;
-};
-
-await page.keyboard.type('tt', { delay: 2 });
-await page.keyboard.press('Enter');
-check(await wait(/TETRIS FOR TERMINALS/, 15000), 'tt 画出标题（1989 年那个）');
-check(await wait(/Move left/), '屏幕上有键位说明');
-await page.keyboard.press('x');                 // "Press a key:" -> start
-await page.waitForTimeout(1200);
-check(await ttScore() !== null, '开局分数可读');
-const ttBefore = await ttScore();
-await page.keyboard.press('Space');             // drop
-await page.waitForTimeout(900);
-const ttAfter = await ttScore();
-check(ttBefore !== null && ttAfter !== null && ttAfter > ttBefore,
-	'空格硬降，分数从 ' + ttBefore + ' 涨到 ' + ttAfter);
-await page.screenshot({ path: 'test/games-tt.png' });
-
-const promptBeforeTt = await promptCount();
-await page.keyboard.press('q');                 // quit -> saves the score
-check(await wait(/Score ranks #\d|Save-score failed/, 8000), 'q 之后写高分表');
-await page.keyboard.press('q');                 // "Again?" -> no
-check(await settle(25000, promptBeforeTt), '再按 q 退出回到 shell');
-const ttState = await ttyState();
-check(ttState.icanon && ttState.echo, 'tt 退出后终端回到 cooked');
-check(await fileExists('/var/games/tt.scores'), '高分表写进了 /var/games/tt.scores');
 
 // ---- 2048 ------------------------------------------------------------
 await run('2048 --version');
@@ -190,18 +117,14 @@ await page.click('#btn-ime');
 await page.waitForTimeout(300);
 check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'ime-input'),
 	'打开中文输入框后焦点在输入框上');
-await page.fill('#ime-input', 'ttytris');
+await page.fill('#ime-input', '2048');
 await page.click('#ime-send');
-check(await wait(/LEVEL/, 15000), '从输入框发送的命令真的进了终端');
-const imeStart = await scoreOf();
-await page.keyboard.press('ArrowUp');
-await page.waitForTimeout(900);
-const imeAfter = await scoreOf();
-check(imeAfter !== null && imeStart !== null && imeAfter.score > imeStart.score,
-	'发送后焦点回到终端，键盘能控制 ttytris（' +
-	(imeStart && imeStart.score) + ' → ' + (imeAfter && imeAfter.score) + '）');
-const promptBeforeImeQuit = await promptCount();
+check(await wait(/2048\.c/, 15000), '从输入框发送的命令真的进了终端');
+await page.waitForTimeout(400);
 await page.keyboard.press('q');
+check(await wait(/QUIT\? \(y\/n\)/, 8000), '发送后焦点回到终端，键盘能控制 2048');
+const promptBeforeImeQuit = await promptCount();
+await page.keyboard.press('y');
 await settle(25000, promptBeforeImeQuit);
 await page.click('#btn-ime');
 

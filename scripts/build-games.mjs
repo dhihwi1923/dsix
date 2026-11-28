@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Build the three arcade programs that ship with DSIX.
+// Build the arcade programs that ship with DSIX.
 //
-//   node scripts/build-games.mjs [--no-pack] [--only=ttytris,2048]
+//   node scripts/build-games.mjs [--no-pack] [--only=2048,cmatrix]
 //
 // Each one is compiled straight to wasm32-wasip1 and wrapped in the DSIX
 // host layer, the same way scripts/build-wasm.mjs does for src/c.  The
@@ -33,36 +33,12 @@ const CURSES = {
 // dir is relative to upstream/games; files are relative to dir.
 const GAMES = [
 	{
-		name: 'ttytris',
-		version: '0af0d5c',
-		dir: 'ttytris',
-		files: ['src/main.c', 'src/engine.c', 'src/graphics.c', 'src/playfield.c',
-			'src/tetromino.c', 'src/scoring.c', 'src/shuffle.c', 'src/timeutils.c'],
-		// _GNU_SOURCE is what declares usleep(); ttytris also wants C11
-		// initialisers (its arrays are indexed by enum)
-		cflags: ['-std=c11', '-D_GNU_SOURCE', '-w'],
-		...CURSES,
-	},
-	{
 		name: '2048',
 		version: '1.0',
 		dir: '2048',
 		files: ['2048.c'],
 		cflags: ['-std=c99', '-w'],
 		...CURSES,
-	},
-	{
-		name: 'tt',
-		version: '15.1',
-		dir: 'tt-15.1',
-		// the 1989 original: K&R C, own select() loop, high-score table
-		files: ['tt.c', 'utils.c', 'screen.c', 'pieces3.c', 'pieces4.c',
-			'pieces5.c', 'pieces7.c', 'game.c'],
-		cflags: ['-std=gnu89', '-w'],
-		...CURSES,
-		// usleep() needs _GNU_SOURCE in wasi-libc; -std=gnu89 because the
-		// program predates prototypes (implicit int declarations)
-		defines: [...CURSES.defines, '-D_GNU_SOURCE'],
 	},
 	{
 		name: 'cmatrix',

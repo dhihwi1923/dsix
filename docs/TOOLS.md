@@ -10,13 +10,13 @@
 `^O` 保存、`^X` 退出、`^K`/`^U` 剪切粘贴、`^W` 搜索、`^G` 帮助、多缓冲区、UTF-8。
 细节与限制见 [NANO.md](NANO.md)。
 
-## 游戏（默认不装）
+## 游戏
 
-`ttytris` · `tt` · `2048` · `cmatrix`
+`2048` · `cmatrix`
 
-四个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses。小窗口下前端
-会自动切紧凑模式，否则 `tetris` 会因为终端只有 70×22（它要 40×23）直接退出。
-细节见 [GAMES.md](GAMES.md)。
+两个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses。俄罗斯方块
+在 bsd-games 那组里（`tetris`）。小窗口下前端会自动切紧凑模式，否则 `tetris` 会因为
+终端只有 70×22（它要 40×23）直接退出。细节见 [GAMES.md](GAMES.md)。
 
 ## 游戏（bsd-games）
 

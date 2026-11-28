@@ -218,7 +218,7 @@ help      # 全部命令，按用途分组
 | `more` / `less` | 分页器：space/b/enter/g/G/q，`less` 还有 `/` 搜索 |
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
 | `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `tetris` `wargames` … | **bsd-games 2.17** 的精简移植（13 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
-| `ttytris` `tt` `2048` `cmatrix` | 四个**原版**街机程序编成 wasm：ttytris、tt（1989 年的终端俄罗斯方块）、2048.c 1.0.3、cmatrix 2.0。小窗口会自动进紧凑模式（12px 字体、无文件树），否则 `tetris` 会因为「屏幕太小」直接退出，见 [docs/GAMES.md](docs/GAMES.md) |
+| `2048` `cmatrix` | 两个**原版**街机程序编成 wasm：2048.c 1.0.3、cmatrix 2.0（俄罗斯方块在 bsd-games 那组里）。见 [docs/GAMES.md](docs/GAMES.md) |
 
 编辑器用法：
 

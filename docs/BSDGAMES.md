@@ -61,7 +61,7 @@ wasi-libc 是 musl 系的，BSD 那套工具函数和头文件基本没有：
 | `include/sys/ttydefaults.h` | `CTRL('z')` 这类控制字符宏（snake 的 `case CTRL('z')` 就是它） |
 | `include/sys/endian.h` | `htobe32`/`le32toh` 之类的别名，wasm 是小端 |
 
-`umask()`（WASI 没有权限位）是给 `tt` 加的，bsd-games 也用它。
+`umask()`（WASI 没有权限位）是 bsd-games 的 `tetris` 要用的：它建高分表前先清一次。
 
 ### tetris 的两个额外问题
 

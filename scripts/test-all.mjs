@@ -31,7 +31,7 @@ const suites = [
   ['micropython', 'MicroPython：脚本 / REPL / 终端状态'],
   ['vkbd',        '虚拟键盘与中文输入框：按键注入/换行/持久化'],
   ['nano',        'GNU nano：curses 渲染/编辑/保存/搜索/中文'],
-  ['games',       '娱乐程序：ttytris / tt / 2048 / cmatrix（raw 模式、帧计时、退出恢复）'],
+  ['games',       '娱乐程序：2048 / cmatrix（raw 模式、帧计时、退出恢复）'],
   ['bsdgames',    'bsd-games：primes/caesar/morse/pom/rain/snake/gomoku/tetris'],
   ['toy',         '上传产物：/toy/<slug>/ 下无 COOP/COEP 也能跑'],
 ];
