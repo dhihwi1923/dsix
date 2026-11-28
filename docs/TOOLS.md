@@ -33,6 +33,8 @@ bsd-games 2.17 的精简移植，见 [BSDGAMES.md](BSDGAMES.md)。
 space/b 翻页、`g`/`G`、`/` 搜索、`n`/`N`、`-N` 行号、`-S` 不折行；`more` 是同一程序在
 `argv[0]=more` 时的 more 模式（`--More--` 提示）。
 
+![more 的 --More-- 提示](release/viewers-more.png)
+
 `cat` · `head` · `tail` · `wc` · `tee` · `tac` · `rev` · `fold` · `expand` · `unexpand` · `nl` · `split` · `paste` · `shuf` · `cut` · `tr` · `sort` · `uniq` · `comm` · `cmp` · `diff` · `grep`
 
 ## 查找/信息
