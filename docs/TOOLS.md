@@ -51,7 +51,7 @@
 
 `/dev/tty` · `/dev/tty0` · `/dev/console` · `/dev/ttyS0` · `/dev/null` · `/dev/zero`
 
-`/dev/ttyS0` 是内核日志串口（64 KB 环形缓冲），`head -3 /dev/ttyS0` 能看到本次会话的启动与 exec/exit 记录；前端标签栏的「串口 ttyS0」标签读的是同一份缓冲。
+`/dev/ttyS0` 是内核日志串口（64 KB 环形缓冲），`head -3 /dev/ttyS0` 能看到本次会话的启动与 exec/exit 记录；工具栏的「串口」按钮读的是同一份缓冲（`?consoles=1` 时它在标签栏里）。
 
 ## 其它
 

@@ -92,6 +92,12 @@
   try {
     consolesEnabled = new URLSearchParams(location.search).get('consoles') === '1';
   } catch (e) {}
+  // drop the tab strip before the first paint, not after the shell
+  // starts (30px of layout jumping under the cursor reads as a glitch)
+  (function () {
+    const mainEl = document.getElementById('main');
+    if (mainEl && !consolesEnabled) mainEl.classList.add('notabs');
+  })();
 
   function paneOf(id) {
     if (id === 0) return { term: term, fit: fit, el: termEl };
@@ -177,9 +183,16 @@
       tabListEl.appendChild(b);
     });
     // the serial tab is static markup; keep its active state in sync
-    const serialBtn = tabsEl && tabsEl.querySelector('[data-tab="serial"]');
-    if (serialBtn) serialBtn.classList.toggle('active', activeTab === 'serial');
+    const serialTab = tabsEl && tabsEl.querySelector('[data-tab="serial"]');
+    if (serialTab) serialTab.classList.toggle('active', activeTab === 'serial');
+    const serialTool = document.getElementById('btn-serial');
+    if (serialTool) serialTool.classList.toggle('active', activeTab === 'serial');
     if (addBtn) addBtn.style.display = (consolesEnabled && kernel) ? '' : 'none';
+    // one console and no ?consoles=1: nothing to switch between, and a
+    // 30px strip holding a single label is in the way -- the serial log
+    // is on the toolbar instead
+    const mainEl = document.getElementById('main');
+    if (mainEl) mainEl.classList.toggle('notabs', !consolesEnabled);
   }
 
   function showTab(name) {
@@ -203,6 +216,15 @@
       }
     }
     renderTabs();
+  }
+
+  // Serial log without the tab strip (the default single-console build)
+  const serialToolBtn = document.getElementById('btn-serial');
+  if (serialToolBtn) {
+    serialToolBtn.addEventListener('click', function () {
+      if (!kernel) return;
+      showTab(activeTab === 'serial' ? 'c0' : 'serial');
+    });
   }
 
   function newConsole() {

@@ -28,7 +28,7 @@ SharedArrayBuffer:   undefined
 | 改动 | 目的 |
 |---|---|
 | `/dev/ttyS0` + `src/kernel/klog.ts` | 64 KB 内核日志环；`head -3 /dev/ttyS0` 能读，字符设备 4,64 |
-| 标签栏（串口 / 终端） | 第二个只读 xterm 显示同一份环，切标签才拉增量 |
+| 串口日志视图 | 第二个只读 xterm 显示同一份环；单控制台时标签栏整条隐藏，改用工具栏「串口」按钮切换（`?consoles=1` 仍走标签栏） |
 | `$` / `#` | 按账号设 PS1：root `#`，普通用户 `$`（浏览器里 `getuid()` 恒为 0，不能靠它） |
 | `neofetch` | 信息全部来自 `/proc`（version/uptime/meminfo/cpuinfo）+ `/usr/bin` 条目数 |
 | `cal` 1752 | 儒略→格里高利切换，9 月 2 号后直接跳到 14 号 |

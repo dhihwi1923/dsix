@@ -179,6 +179,13 @@
     opacity: 0; transition: opacity .15s; pointer-events: none;
   }
   #tree-toast.show { opacity: 1; }
+  /* One console and no consoles=1: there is nothing to switch between,
+     so the tab strip would be a 30px row holding a single useless label.
+     The serial log moves to a toolbar button instead. */
+  #main.notabs #tabs { display: none; }
+  #main.notabs #term,
+  #main.notabs #term-serial,
+  #main.notabs #term-more > .pane { top: 0; }
   #term.dragover { outline: 2px dashed #5fbf7f; outline-offset: -6px; }
   .xterm .xterm-viewport { background: transparent !important; }
 
@@ -235,6 +242,7 @@
   <span class="dot" id="status"></span>
   <span class="title" id="title">正在启动…</span>
   <button id="btn-tree" title="显示/隐藏文件树">文件树</button>
+  <button id="btn-serial" title="看内核日志（/dev/ttyS0）">串口</button>
   <button id="btn-vk" title="虚拟键盘：Esc / Tab / 方向键 / ^C 等（手机上用）" aria-pressed="false">⌨ 键盘</button>
   <button id="btn-ime" title="中文输入框：在这里打字，直接发到终端" aria-pressed="false">中</button>
   <button id="btn-upload" title="把本机文件放入当前目录">上传</button>

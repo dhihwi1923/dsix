@@ -260,7 +260,7 @@ fork.waitpid(pid, function (st) { /* st.code */ });
 | `cal` / `banner` / `printenv` / `logname` / `groups` | 杂项 |
 | `neofetch` | 一屏系统信息，全部读 `/proc`（暂时不画 logo） |
 | `tar` | ustar 归档，二进制安全，可走管道 |
-| `/dev/ttyS0` | 内核日志串口（64 KB 环），对应前端「串口」标签 |
+| `/dev/ttyS0` | 内核日志串口（64 KB 环），对应工具栏「串口」按钮 |
 
 顺带修的一类问题：**写完立刻 `process.exit()` 会丢输出**（缓冲区还没刷），所有工具
 改成"写到回调里再退出"；`cal`/`banner` 之类不显式退出的工具在管道读端提前关闭时
