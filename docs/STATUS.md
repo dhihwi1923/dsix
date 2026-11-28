@@ -41,7 +41,9 @@ SharedArrayBuffer:   undefined
 | **`poll_oneoff`** | 真实现了（stdin 用 FIONREAD，时钟订阅按时超时）。原来返回「永远没有事件」，方向键被 ncurses 拆成字母 |
 | **`getcwd` 长度为 0** | 陷阱 183 用了 `byteLength`，而 `utf8ToBytes()` 返回普通数组 → 所有 wasm 程序的相对路径都按 `/` 解析 |
 | **登录家目录** | 登录 shell 落在 `/home/<user>`（`$ENV` → `/etc/profile`），不再是 `/` |
-| **街机三件套** | `ttytris` / `2048` 1.0.3 / `cmatrix` 2.0 编成 wasm；`^C` 打死全屏程序时会退出备用屏幕并复位 SGR，提示符不再粘在游戏画面上 |
+| **bsd-games** | 2.17 的精简移植：12 个程序 + `wargames` 脚本编成 wasm；`err.h`/`sys/cdefs.h`/`sys/param.h`/`sys/ttydefaults.h`/`sys/endian.h` 补在 `vendor/wasi-compat/` |
+| **街机四件套（默认不装）** | `ttytris` / `tt` 15.1 / `2048` 1.0.3 / `cmatrix` 2.0 编成 wasm，`INSTALL_GAMES = false`；真实键盘上三个俄罗斯方块收不到键，原因待查 |
+| **^C 与备用屏幕** | 全屏程序被 `^C` 打死时会退出备用屏幕并复位 SGR，提示符不再粘在游戏画面上 |
 | **`st_mode` 偏移** | `path_filestat_get` 读的是 `st_nlink`（16）而不是 `st_mode`（24），目录被当成普通文件 |
 
 ## 已完成的改造

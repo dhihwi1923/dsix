@@ -217,6 +217,7 @@ help      # 全部命令，按用途分组
 | `top` | `/proc` 实时视图（`-b` 批量、`-n` 次数、`-d` 间隔）；本内核没有 CPU 计时，`%CPU` 恒为 0 |
 | `more` / `less` | 分页器：space/b/enter/g/G/q，`less` 还有 `/` 搜索 |
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
+| `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `wargames` … | **bsd-games 2.17** 的精简移植（12 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
 | `ttytris` `tt` `2048` `cmatrix` | 四个**原版**街机程序编成 wasm：ttytris、tt（1989 年的终端俄罗斯方块）、2048.c 1.0.3、cmatrix 2.0。**目前 `INSTALL_GAMES = false`，默认不装**（真实键盘上三个俄罗斯方块收不到键，原因待查），见 [docs/GAMES.md](docs/GAMES.md) |
 
 编辑器用法：

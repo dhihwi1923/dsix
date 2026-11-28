@@ -7,6 +7,7 @@
 // Result (untracked, like upstream/nano-*):
 //   upstream/games/ttytris    Tetris in the terminal (m-bartlett/ttytris)
 //   upstream/games/tt-15.1    tt -- the 1989 terminal Tetris (vendored tarball)
+//   upstream/bsdgames         bsd-games 2.17, the classic BSD collection
 //   upstream/games/2048       2048.c
 //   upstream/games/cmatrix    cmatrix
 //
@@ -58,6 +59,37 @@ function applyPatch(dir, patchFile, marker) {
 		console.error('fetch-games: ' + patchFile + ' did not apply');
 		process.exit(1);
 	}
+}
+
+// The bsd-games tarball unpacks as bsd-games-2.17/; keep the short name.
+const BSDGAMES = {
+	name: 'bsdgames',
+	file: 'vendor/src/bsdgames_2.17.orig.tar.gz',
+	sha256: '066f924aef6c1c5ea946f588e36f303021f5dfc093944738f025d8edbc6fff60',
+	top: 'bsd-games-2.17',
+	patch: 'vendor/games/bsdgames-gomoku-getline.patch',
+	marker: 'gomoku_getline',
+};
+
+function fetchBsdgames() {
+	const dst = path.join(root, 'upstream', BSDGAMES.name);
+	if (fs.existsSync(dst) && !force) { log(BSDGAMES.name + ' already exists (--force to re-fetch)'); return; }
+	fs.rmSync(dst, { recursive: true, force: true });
+	const src = path.join(root, BSDGAMES.file);
+	const sum = crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
+	if (sum !== BSDGAMES.sha256) {
+		console.error('fetch-games: ' + BSDGAMES.file + ' has the wrong checksum');
+		process.exit(1);
+	}
+	log('extracting ' + BSDGAMES.file);
+	const tmp = path.join(root, 'upstream/.bsdgames-tmp');
+	fs.rmSync(tmp, { recursive: true, force: true });
+	fs.mkdirSync(tmp, { recursive: true });
+	execFileSync('tar', ['xzf', src, '-C', tmp], { stdio: 'inherit' });
+	fs.renameSync(path.join(tmp, BSDGAMES.top), dst);
+	fs.rmSync(tmp, { recursive: true, force: true });
+	applyPatch(dst, BSDGAMES.patch, BSDGAMES.marker);
+	log(BSDGAMES.name + ' ready');
 }
 
 // ---- vendored tarballs ------------------------------------------------
@@ -135,4 +167,5 @@ function fetchRepo(r) {
 
 for (const r of REPOS) fetchRepo(r);
 for (const t of TARBALLS) fetchTarball(t);
+fetchBsdgames();
 log('done');

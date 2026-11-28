@@ -66,6 +66,13 @@ var SECTIONS = [
 		['caps', 'what this page can and cannot do'],
 		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
 	]],
+	['games', [
+		['primes [START [STOP]]', 'bsd-games: the primes in a range'],
+		['caesar N, morse, pig', 'ROT-N, Morse code, pig latin (all read stdin)'],
+		['pom', 'moon phase for now'],
+		['rain, snake, gomoku', 'curses: rain, snake (x quits), gomoku (h8 to move)'],
+		['wargames', 'the 1983 film, as a shell script'],
+	]],
 	['programming', [
 		['python / mpy [FILE]', 'MicroPython 1.26 (wasm): -c CMD, script, or REPL'],
 		['micropython-w -c CMD', 'the same interpreter, explicit binary name'],

@@ -19,6 +19,10 @@ uid_t geteuid(void);
 gid_t getgid(void);
 gid_t getegid(void);
 
+/* BSD program-name helpers, implemented in dsix_bsd.c next to err(3) */
+void setprogname(const char *name);
+const char *getprogname(void);
+
 /* no /dev/tty to name: see dsix_termios.c */
 char *ttyname(int fd);
 char *ttyname_r(int fd, char *buf, size_t buflen);

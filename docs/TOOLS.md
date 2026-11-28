@@ -19,6 +19,13 @@
 俄罗斯方块收不到键、2048 正常，原因还没查清。要装回去把那个开关改成 `true` 再
 `node scripts/build-games.mjs`。细节见 [GAMES.md](GAMES.md)。
 
+## 游戏（bsd-games）
+
+`primes` · `number` · `caesar` · `morse` · `random` · `pig` · `bcd` · `arithmetic`
+· `pom` · `rain` · `snake` · `gomoku` · `wargames`
+
+bsd-games 2.17 的精简移植，见 [BSDGAMES.md](BSDGAMES.md)。
+
 ## 文本
 
 `cat` · `head` · `tail` · `wc` · `tee` · `more` · `less` · `tac` · `rev` · `fold` · `expand` · `unexpand` · `nl` · `split` · `paste` · `shuf` · `cut` · `tr` · `sort` · `uniq` · `comm` · `cmp` · `diff` · `grep`

@@ -318,6 +318,16 @@ if (INSTALL_GAMES) {
   log('games hidden (INSTALL_GAMES = false)');
 }
 
+// bsd-games: the classics that need neither data files nor fork(2)
+// (see scripts/build-bsdgames.mjs for the list and the reasons).
+try {
+  const { buildBsdgames } = await import('./build-bsdgames.mjs');
+  const nBsd = buildBsdgames(path.join(fsRoot, 'usr/bin'), log);
+  if (nBsd) log(nBsd + ' bsd-games');
+} catch (e) {
+  log('bsd-games skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+}
+
 // pack the image for the front-end: one .data file, no extensionless
 // files in the upload, and no per-file XHR
 const packed = packFs(dist);
