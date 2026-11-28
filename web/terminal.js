@@ -15,9 +15,17 @@
   const titleEl = document.getElementById('title');
   const termEl = document.getElementById('term');
 
+  // A small window must still fit the full-screen programs: at 14px an
+  // 800x600 browser gives the terminal 70x22, and tetris refuses to start
+  // below 40x23 (it prints "the screen is too small" and exits, after
+  // which the arrow keys go to the shell -- which looks like "the game
+  // ignores the keyboard").
+  const COMPACT = function () {
+    return window.innerWidth < 900 || window.innerHeight < 640;
+  };
   const term = new Terminal({
     cursorBlink: true,
-    fontSize: 14,
+    fontSize: COMPACT() ? 12 : 14,
     fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
     theme: {
       background: '#171a1b',
@@ -52,7 +60,7 @@
   const serialTerm = new Terminal({
     cursorBlink: false,
     disableStdin: true,
-    fontSize: 13,
+    fontSize: COMPACT() ? 11 : 13,
     fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
     theme: {
       background: '#14181a',
@@ -410,8 +418,18 @@
         try { autoUser = new URLSearchParams(location.search).get('user'); } catch (e) {}
         startSession(0);
         showTab('c0');
-        // the tree is useful on a wide screen and in the way on a phone
-        let wantTree = window.innerWidth >= 700;
+        // a small window gets the whole screen for the terminal
+        window.addEventListener('resize', function () {
+          const want = COMPACT() ? 12 : 14;
+          if (term.options.fontSize !== want) {
+            term.options.fontSize = want;
+            serialTerm.options.fontSize = COMPACT() ? 11 : 13;
+            syncTerminalSize();
+          }
+        });
+        // the tree is useful on a wide screen and in the way on a phone --
+        // and on a small one it costs a third of the columns
+        let wantTree = window.innerWidth >= 1000 && window.innerHeight >= 620;
         try {
           const saved = localStorage.getItem('browsix.treeOpen');
           if (saved !== null) wantTree = saved !== '0';

@@ -297,15 +297,17 @@ if (fs.existsSync(path.join(root, 'upstream/nano-8.7.1')) &&
   }
 }
 
-// The arcade programs (ttytris, 2048, cmatrix): real wasm, linked against
-// the same ncurses as nano.  Sources come from scripts/fetch-games.mjs.
+// The arcade programs (ttytris, tt, 2048, cmatrix): real wasm, linked
+// against the same ncurses as nano.  Sources come from
+// scripts/fetch-games.mjs.
 //
-// Hidden for now: on a real keyboard nothing that reads the tty through
-// ncurses with a timeout (all three Tetris ports) responds, while 2048 --
-// which reads with a plain blocking read -- is fine.  The build and the
-// sources stay here so the switch is one line.  `node scripts/build-games.mjs`
-// still installs them into dist/ for testing.
-const INSTALL_GAMES = false;
+// They were hidden for a while: on a real keyboard none of the Tetris
+// ports responded.  The cause was the window, not the programs -- an
+// 800x600 browser left the terminal 70x22, tetris needs 40x23 and exits
+// with "the screen is too small", and the arrow keys then go to the
+// shell.  web/terminal.js now runs a compact mode on small screens
+// (12px font, no file tree, slimmer toolbar), which gives 82x27 there.
+const INSTALL_GAMES = true;
 if (INSTALL_GAMES) {
   try {
     const { buildGames } = await import('./build-games.mjs');
