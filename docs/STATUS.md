@@ -55,7 +55,7 @@ SharedArrayBuffer:   undefined
 | `scripts/pack-toy.mjs` | 生成 `dist-toy/` + `toy.zip`：index.html 在根目录、只含白名单后缀、自动检查 1 MB / 50 MB |
 | 能力检测 + 沙箱提示 | 无 SAB 时启动横幅说明，新增 `caps` 命令 |
 | wasm 宿主守卫 | 缺 SAB 时打印原因（原来是裸的 `Hangup`） |
-| 落地页 | 一句话定位 + 1 秒开机 / 7 MB / 真管道 / 能跑自己的 C 程序 + 「进入终端」 |
+| 落地页 | 一句话定位 + 1 秒开机 / 14 MB / 真管道 / 能跑自己的 C 程序 + 「进入终端」 |
 | `tour` 命令 | 自动演示：系统信息 → /proc → 管道 → top → 编辑器 → C 程序 |
 | `fork` 改进 | `waitpid(-1)`、`fork.kill()`、每次 fork 的索引、演示程序 |
 | 测试提速 | `npm test` = 快速子集并行 ≈ **56 秒**；`npm run test:all` = 全部 |

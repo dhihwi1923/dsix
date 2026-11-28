@@ -1,8 +1,8 @@
 {
-  "name": "browsix-posix",
+  "name": "dsix",
   "version": "0.1.0",
   "private": true,
-  "description": "A POSIX-like system with a real terminal, running entirely in the browser",
+  "description": "DSIX — a POSIX-like system that runs entirely in your browser: TypeScript kernel, one Web Worker per process, real wasm userland",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -27,5 +27,12 @@
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "esbuild": "^0.28.2"
-  }
+  },
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dhihwi1923/dsix.git"
+  },
+  "homepage": "https://github.com/dhihwi1923/dsix",
+  "author": "dhihwi1923"
 }

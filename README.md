@@ -193,7 +193,7 @@ uid/gid 存进 `Task`，`/proc/<pid>/status` 读的就是它，`id`/`whoami` 也
 
 ## 落地页与 tour
 
-打开页面先看到一张说明卡（不是直接掉进终端）：一句话说清"用 JavaScript 写的 POSIX 系统、不是虚拟机"，列出 1 秒开机 / 7 MB / 真管道 / 能跑自己的 C 程序，点「进入终端」按钮（或按 Enter）开始。
+打开页面先看到一张说明卡（不是直接掉进终端）：一句话说清"用 JavaScript 写的 POSIX 系统、不是虚拟机"，列出 1 秒开机 / 14 MB / 真管道 / 能跑自己的 C 程序，点「进入终端」按钮（或按 Enter）开始。
 
 进去之后：
 
@@ -855,7 +855,20 @@ node test/coreutils.mjs     # cat/head/yes/错误文案
 
 ---
 
-## 上游与许可
+## 许可
+
+DSIX 以 **[GPL-3.0-or-later](LICENSE)** 发布。
+
+镜像里带着几个第三方的完整程序（GNU nano、cmatrix 是 GPL-3.0-or-later，
+bsd-games 是 BSD，MicroPython 与 ncurses 是 MIT 类），它们各自保持自己的许可，
+逐项声明、源码获取方式和 BSD 第 4 条的例外都写在 **[THIRD-PARTY.md](THIRD-PARTY.md)**。
+
+GPL 的源码义务是现成的：`scripts/fetch-*.mjs` 按钉死的版本/commit 拉上游源码，
+我们的改动以 patch 形式放在 `vendor/` 下，跑一遍
+`node scripts/fetch-nano.mjs && node scripts/fetch-games.mjs && npm run build`
+就能得到完整的对应源码与二进制。
+
+## 上游
 
 - 内核、`browser-node`、dash/ld 预编译产物来自
   [plasma-umass/browsix](https://github.com/plasma-umass/browsix)（MIT / ISC），
