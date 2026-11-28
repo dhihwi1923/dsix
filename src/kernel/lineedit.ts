@@ -147,6 +147,29 @@ export class LineEditor {
 		this.drawnValid = false;
 	}
 
+	/**
+	 * Insert a whole string at the cursor, for text that did not arrive
+	 * one key at a time (the Chinese input box, a pasted line).
+	 *
+	 * One repaint at the end instead of one per character: on a 30
+	 * character sentence the per-key path would repaint 30 times, and
+	 * each repaint is a full terminal round trip.
+	 */
+	insertText(text: string): void {
+		let add = '';
+		for (const ch of text) {
+			const cp = ch.codePointAt(0);
+			if (cp < 0x20 || cp === 0x7f)
+				continue;              // control characters are not text
+			add += ch;
+		}
+		if (!add)
+			return;
+		this.buf = this.buf.slice(0, this.cursor) + add + this.buf.slice(this.cursor);
+		this.cursor += add.length;
+		this.repaint();
+	}
+
 	/** A newline was printed: the next paint starts at a fresh line. */
 	private newLine(): void {
 		this.hooks.write('\r\n');

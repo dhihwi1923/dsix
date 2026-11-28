@@ -2394,6 +2394,13 @@ export class Kernel implements IKernel {
 			c.tty.input(data);
 	}
 
+	/** Text injected from the page (Chinese input box, paste) as one chunk. */
+	pasteConsole(id: number, text: string): void {
+		let c = this.consoles[id];
+		if (c)
+			c.tty.paste(text);
+	}
+
 	resizeTerminal(cols: number, rows: number): void {
 		this.resizeConsole(0, cols, rows);
 	}

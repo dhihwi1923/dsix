@@ -418,6 +418,44 @@ export class Tty {
 		this.releaseReader();
 	}
 
+	/**
+	 * Text that did not come from a keystroke: the Chinese input box or a
+	 * paste.  Cooked mode takes the whole string in one go (the editor
+	 * repaints once); raw mode gets exactly the bytes, and ^C inside the
+	 * text is a character rather than a signal -- pasting "\x03" should
+	 * not kill the program that asked for a line.
+	 */
+	paste(text: string): void {
+		if (!text)
+			return;
+
+		if (this.editing()) {
+			// a newline in the text ends a command, so the shell sees the
+			// same thing it would have seen had the user typed it
+			const parts = text.split(/\r\n|\r|\n/);
+			for (let i = 0; i < parts.length; i++) {
+				if (i)
+					this.editor.input('\r');
+				if (parts[i])
+					this.editor.insertText(parts[i]);
+			}
+			return;
+		}
+
+		const bytes = utf8ToBytes(text);
+		if (this.icanon) {
+			// canonical but no editor (echo off, e.g. a password
+			// prompt): keep the line discipline, it is what makes
+			// read(2) return on the newline
+			for (let i = 0; i < bytes.length; i++)
+				this.inputByte(bytes[i]);
+			return;
+		}
+		this.queue.push(new Buffer(bytes));
+		this.queuedBytes += bytes.length;
+		this.releaseReader();
+	}
+
 	private inputByte(b: number): void {
 		// signal-generating characters are handled immediately
 		if (this.isig) {

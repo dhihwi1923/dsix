@@ -98,8 +98,8 @@ node scripts/build-micropython.mjs   # 编 micropython-w（npm run build 会自�
 
 - [ ] blob Worker 能创建（browser-node 的进程模型依赖它）
 - [ ] 7 MB `fs.data` 能下载/解码（低端机 < 5 s？）
-- [ ] 键盘输入、中文输入法、粘贴
-- [ ] 手机竖屏布局（树默认关闭、工具栏不溢出）
+- [ ] 键盘输入、中文输入法、粘贴（虚拟键盘 + `中` 输入框已实现，等真机确认输入法合成）
+- [ ] 手机竖屏布局（树默认关闭、工具栏不溢出；`test/vkbd.mjs` 里 390×844 的视口已覆盖布局）
 - [ ] `caps` 报告和预期一致
 
 验收：在 TOY 里能登录、跑 `tour`、`vi` 保存文件。

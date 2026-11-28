@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>DSIX — POSIX in the browser</title>
 <link rel="stylesheet" href="vendor/xterm.css">
 <style>
@@ -65,17 +65,20 @@
     height: 34px; padding: 0 12px;
     background: #1f2426; border-bottom: 1px solid #2b3236;
     font-size: 12px; user-select: none; -webkit-user-select: none;
+    overflow-x: auto; scrollbar-width: none;
   }
+  #bar::-webkit-scrollbar { display: none; }
   #bar .dot { width: 10px; height: 10px; border-radius: 50%; background: #3d464b; }
   #bar .dot.on { background: #5fbf7f; }
   #bar .dot.err { background: #d9646c; }
-  #bar .title { flex: 1; color: #8b969c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bar .title { flex: 1 1 auto; min-width: 0; color: #8b969c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #bar button {
     background: #2b3236; color: #c8d0d6; border: 1px solid #394247;
     border-radius: 4px; font-size: 11px; padding: 3px 10px; cursor: pointer;
-    font-family: inherit;
+    font-family: inherit; white-space: nowrap; flex: 0 0 auto;
   }
   #bar button:hover { background: #353d42; }
+  #bar button.active { background: #2f4a3c; border-color: #4d7a62; color: #d9f0e4; }
   #body { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; display: flex; }
   #main { position: relative; flex: 1 1 auto; min-width: 0; }
   #tabs {
@@ -178,6 +181,53 @@
   #tree-toast.show { opacity: 1; }
   #term.dragover { outline: 2px dashed #5fbf7f; outline-offset: -6px; }
   .xterm .xterm-viewport { background: transparent !important; }
+
+  /* On-screen keyboard + Chinese input bar.
+     A phone keyboard has letters but no Esc/Tab/arrows/Ctrl, and its IME
+     often cannot reach xterm's hidden textarea -- so the dock below the
+     terminal supplies both.  --dock-h is set from JS to the bar height so
+     the terminal shrinks instead of being covered. */
+  #body { bottom: var(--dock-h, 0px); }
+  #dock {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    display: none; background: #1b2022; border-top: 1px solid #2b3236;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    user-select: none; -webkit-user-select: none;
+  }
+  #dock .row { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px 5px; }
+  #dock .row + .row { padding-top: 0; }
+  #dock button.k {
+    background: #2b3236; color: #c8d0d6; border: 1px solid #394247;
+    border-radius: 4px; font: inherit; font-size: 11px; height: 30px;
+    min-width: 34px; padding: 0 7px; cursor: pointer; flex: 0 0 auto;
+    touch-action: manipulation;
+  }
+  #dock button.k:hover { background: #353d42; }
+  #dock button.k:active, #dock button.k.on { background: #2f4a3c; border-color: #4d7a62; color: #d9f0e4; }
+  #dock button.k.warn { color: #e8a0a6; }
+  #dock button.k.sym { min-width: 27px; padding: 0 5px; color: #a9b4ba; }
+  #dock .row.fn { display: none; }
+  #dock .row.fn.on { display: flex; max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
+  #ime-bar {
+    display: flex; gap: 6px; padding: 6px; align-items: stretch;
+    border-bottom: 1px solid #2b3236;
+  }
+  #ime-input {
+    flex: 1 1 auto; min-width: 0; height: 34px; box-sizing: border-box;
+    background: #14181a; border: 1px solid #394247; border-radius: 5px;
+    color: #e6edf3; font: inherit; font-size: 14px; padding: 6px 10px;
+    line-height: 20px; resize: none; overflow: auto;
+  }
+  #ime-input:focus { outline: none; border-color: #4d7a62; }
+  #ime-input::placeholder { color: #6f7c83; }
+  #ime-bar button {
+    background: #2f7d5b; color: #eaf5ef; border: 0; border-radius: 5px;
+    font: inherit; font-size: 12px; padding: 0 12px; height: 34px;
+    cursor: pointer; flex: 0 0 auto; touch-action: manipulation;
+  }
+  #ime-bar button:hover { background: #389a6d; }
+  #ime-bar button.alt { background: #2b3236; color: #c8d0d6; }
+  #ime-bar button.alt:hover { background: #353d42; }
 </style>
 </head>
 <body>
@@ -185,6 +235,8 @@
   <span class="dot" id="status"></span>
   <span class="title" id="title">正在启动…</span>
   <button id="btn-tree" title="显示/隐藏文件树">文件树</button>
+  <button id="btn-vk" title="虚拟键盘：Esc / Tab / 方向键 / ^C 等（手机上用）" aria-pressed="false">⌨ 键盘</button>
+  <button id="btn-ime" title="中文输入框：在这里打字，直接发到终端" aria-pressed="false">中</button>
   <button id="btn-upload" title="把本机文件放入当前目录">上传</button>
   <input id="file-input" type="file" multiple style="display:none">
   <button id="btn-clear" title="删除已持久化的文件并重新加载">清空存储</button>
@@ -230,6 +282,19 @@
       <div id="preview-head"><span id="preview-name">预览</span><span id="preview-meta"></span><button id="btn-preview-wrap" title="自动换行">↩</button><button id="btn-preview-close" title="关闭预览">×</button></div>
       <pre id="preview-body"></pre>
     </div>
+  </div>
+</div>
+
+<div id="dock">
+  <div id="ime-bar" style="display:none">
+    <textarea id="ime-input" rows="1" placeholder="在这里输入中文，回车发送到终端" autocomplete="off"
+              autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send"></textarea>
+    <button id="ime-send" title="发送并在终端回车（空着就是按回车）">发送 ⏎</button>
+    <button id="ime-insert" class="alt" title="只插入到当前行，不执行">插入</button>
+  </div>
+  <div id="vk" style="display:none">
+    <div class="row" id="vk-main"></div>
+    <div class="row fn" id="vk-more"></div>
   </div>
 </div>
 

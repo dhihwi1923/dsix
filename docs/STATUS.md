@@ -51,6 +51,9 @@ SharedArrayBuffer:   undefined
 | `fork` 改进 | `waitpid(-1)`、`fork.kill()`、每次 fork 的索引、演示程序 |
 | 测试提速 | `npm test` = 快速子集并行 ≈ **56 秒**；`npm run test:all` = 全部 |
 | 手机布局 | 窄屏默认关掉文件树、落地页单列、工具栏可横向滚动 |
+| 虚拟键盘 | 终端下方一排功能键（Esc/Tab/方向/^C/^Z/F1-F12/符号），走 `Tty.input()`，和真键盘等价 |
+| 中文输入框 | `<textarea>` 让手机输入法合成，回车把整段文字交给 `Tty.paste()`（不逐键模拟），可多行 |
+| dock 让位 | 面板高度写进 `--dock-h`，终端缩到面板上沿再 `fit`，不会被盖住 |
 | 装载进度 | 状态栏显示镜像下载百分比 |
 | `test/toy.mjs` | 用普通静态服务器把 `dist-toy` 挂在 `/toy/demo/` 下回归 |
 

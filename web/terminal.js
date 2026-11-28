@@ -1096,16 +1096,19 @@
     location.reload();
   });
 
-  window.addEventListener('resize', function () {
+  window.addEventListener('resize', function () { refit(); });
+
+  function refit() {
+    if (!kernel) return;
     if (activeTab === 'serial') {
-      serialFit.fit();
+      try { serialFit.fit(); } catch (e) {}
       return;
     }
     const pane = paneOf(activeConsole);
     if (!pane) return;
     try { pane.fit.fit(); } catch (e) {}
-    if (kernel) kernel.resizeConsole(activeConsole, pane.term.cols, pane.term.rows);
-  });
+    kernel.resizeConsole(activeConsole, pane.term.cols, pane.term.rows);
+  }
 
   // the log ring only grows while the tab is open; draining lazily keeps
   // switch-in cheap and avoids writing to a hidden xterm forever
@@ -1115,6 +1118,235 @@
     const d = kernel.serialRead();
     if (d) serialTerm.write(d.indexOf('\n') >= 0 ? d.replace(/\n/g, '\r\n') : d);
   }, 200);
+
+  // --- dock: on-screen keys + Chinese input -----------------------------
+  //
+  // A phone keyboard has letters but no Esc, no Tab, no arrows and no
+  // Ctrl -- which is most of what a shell is for.  And its IME often
+  // cannot reach xterm's hidden textarea at all, so Chinese goes nowhere.
+  // Two small docks under the terminal fix both:
+  //
+  //   * #vk  writes the escape sequences for the missing keys straight
+  //          into the tty, exactly as if the user had a real keyboard
+  //   * #ime-bar  is an ordinary <input>: the phone's own IME composes
+  //          in it, then the finished text is handed to the kernel as
+  //          text (Tty.paste), not as keystrokes
+  //
+  // Buttons fire on pointerdown with preventDefault, so tapping one
+  // never moves focus away from xterm or the input box -- otherwise the
+  // phone keyboard would fold away on every Esc.
+
+  function emitToTerminal(data) {
+    if (!data || activeTab === 'serial') return;
+    if (activeConsole === 0) sendInput(data);
+    else if (kernel) kernel.inputConsole(activeConsole, data);
+  }
+
+  function pasteToTerminal(text) {
+    if (!kernel || !kernel.pasteConsole) return;
+    if (activeTab === 'serial') return;
+    kernel.pasteConsole(activeConsole, text);
+  }
+
+  const VK_KEYS = {
+    esc:   ['Esc', '\x1b'],
+    tab:   ['Tab', '\t'],
+    cc:    ['^C', '\x03', 'warn'],
+    cd:    ['^D', '\x04'],
+    cz:    ['^Z', '\x1a'],
+    cl:    ['^L', '\x0c'],
+    left:  ['←', '\x1b[D'],
+    up:    ['↑', '\x1b[A'],
+    down:  ['↓', '\x1b[B'],
+    right: ['→', '\x1b[C'],
+    home:  ['Home', '\x1b[H'],
+    end:   ['End', '\x1b[F'],
+    del:   ['Del', '\x1b[3~'],
+    bs:    ['⌫', '\x7f'],
+    ins:   ['Ins', '\x1b[2~'],
+    pgup:  ['PgUp', '\x1b[5~'],
+    pgdn:  ['PgDn', '\x1b[6~'],
+    ca:    ['^A', '\x01'],
+    ce:    ['^E', '\x05'],
+    cu:    ['^U', '\x15'],
+    ck:    ['^K', '\x0b'],
+    cr:    ['^R', '\x12'],
+    cw:    ['^W', '\x17'],
+    cp:    ['^P', '\x10'],
+    cn:    ['^N', '\x0e'],
+    f1:    ['F1', '\x1bOP'],
+    f2:    ['F2', '\x1bOQ'],
+    f3:    ['F3', '\x1bOR'],
+    f4:    ['F4', '\x1bOS'],
+    f5:    ['F5', '\x1b[15~'],
+    f6:    ['F6', '\x1b[17~'],
+    f7:    ['F7', '\x1b[18~'],
+    f8:    ['F8', '\x1b[19~'],
+    f9:    ['F9', '\x1b[20~'],
+    f10:   ['F10', '\x1b[21~'],
+    f11:   ['F11', '\x1b[23~'],
+    f12:   ['F12', '\x1b[24~'],
+  };
+
+  const VK_ROW_MAIN = ['esc', 'tab', 'cc', 'cd', 'left', 'up', 'down', 'right', 'bs'];
+  // Everything the main row does not have room for.  One panel rather
+  // than three: on a phone this is four wrapped rows, and it only costs
+  // screen space while the user is reaching for ^Z or F5.
+  const VK_ROW_MORE = ['cz', 'cl', 'ca', 'ce', 'cu', 'ck', 'cr', 'cw', 'cp', 'cn',
+    'home', 'end', 'del', 'ins', 'pgup', 'pgdn',
+    'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12'];
+  const VK_SYMBOLS = '|&~$`\\/-_=+*?()[]{}<>#@!%"\';:'.split('');
+
+  let vkOn = false;
+  let imeOn = false;
+  let fnOn = false;
+
+  const dockEl = document.getElementById('dock');
+  const vkEl = document.getElementById('vk');
+  const imeBarEl = document.getElementById('ime-bar');
+  const imeInput = document.getElementById('ime-input');
+  const vkMainEl = document.getElementById('vk-main');
+  const vkMoreEl = document.getElementById('vk-more');
+  const vkBtn = document.getElementById('btn-vk');
+  const imeBtn = document.getElementById('btn-ime');
+
+  function store(key, value) {
+    try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) {}
+  }
+
+  /**
+   * Emit on pointerdown and swallow the click that follows, so a tap
+   * does not move focus.  Keyboard activation (Enter/Space on a focused
+   * button) has no pointerdown and still works.
+   */
+  function bindKey(btn, fire) {
+    let fromPointer = 0;
+    btn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      fromPointer = Date.now();
+      fire();
+    });
+    btn.addEventListener('click', function (e) {
+      if (Date.now() - fromPointer < 600) return;
+      e.preventDefault();
+      fire();
+    });
+    return btn;
+  }
+
+  function makeKey(label, fire, cls) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'k' + (cls ? ' ' + cls : '');
+    b.textContent = label;
+    return bindKey(b, fire);
+  }
+
+  function buildDock() {
+    if (!dockEl) return;
+
+    let fnBtn = null;
+    VK_ROW_MAIN.forEach(function (id) {
+      const k = VK_KEYS[id];
+      const b = makeKey(k[0], function () { emitToTerminal(k[1]); }, k[2]);
+      b.setAttribute('data-key', id);
+      vkMainEl.appendChild(b);
+    });
+    fnBtn = makeKey('Fn', function () {
+      fnOn = !fnOn;
+      vkMoreEl.classList.toggle('on', fnOn);
+      fnBtn.classList.toggle('on', fnOn);
+      applyDock();
+    });
+    fnBtn.setAttribute('data-key', 'fn');
+    fnBtn.title = '更多键：Ctrl 组合、Home/End、方向区的 Ins/Del、F1-F12、符号';
+    vkMainEl.appendChild(fnBtn);
+
+    VK_ROW_MORE.forEach(function (id) {
+      const k = VK_KEYS[id];
+      const b = makeKey(k[0], function () { emitToTerminal(k[1]); }, k[2]);
+      b.setAttribute('data-key', id);
+      vkMoreEl.appendChild(b);
+    });
+    VK_SYMBOLS.forEach(function (ch) {
+      const b = makeKey(ch, function () { emitToTerminal(ch); }, 'sym');
+      b.setAttribute('data-key', 'sym:' + ch);
+      vkMoreEl.appendChild(b);
+    });
+
+    if (vkBtn) {
+      vkBtn.addEventListener('click', function () {
+        vkOn = !vkOn;
+        store('dsix.vk', vkOn);
+        applyDock();
+      });
+    }
+    if (imeBtn) {
+      imeBtn.addEventListener('click', function () {
+        imeOn = !imeOn;
+        store('dsix.ime', imeOn);
+        applyDock();
+        if (imeOn) setTimeout(function () { try { imeInput.focus(); } catch (e) {} }, 0);
+      });
+    }
+
+    const sendBtn = document.getElementById('ime-send');
+    const insertBtn = document.getElementById('ime-insert');
+    if (sendBtn) bindKey(sendBtn, function () { sendIme(true); });
+    if (insertBtn) bindKey(insertBtn, function () { sendIme(false); });
+
+    if (imeInput) {
+      imeInput.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229)
+          return;                     // still composing: let the IME have it
+        e.preventDefault();
+        sendIme(!e.shiftKey);         // Shift+Enter inserts without running
+      });
+    }
+
+    // a phone gets the special keys by default; a saved choice wins
+    let saved = null;
+    let savedIme = null;
+    try {
+      saved = localStorage.getItem('dsix.vk');
+      savedIme = localStorage.getItem('dsix.ime');
+    } catch (e) {}
+    if (saved !== null) {
+      vkOn = saved === '1';
+    } else {
+      try { vkOn = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) {}
+    }
+    if (savedIme !== null)
+      imeOn = savedIme === '1';
+
+    applyDock();
+  }
+
+  function sendIme(withEnter) {
+    if (!imeInput) return;
+    const text = imeInput.value;
+    if (!text && !withEnter) return;       // nothing to insert
+    pasteToTerminal(withEnter ? text + '\n' : text);
+    imeInput.value = '';
+  }
+
+  function applyDock() {
+    if (!dockEl) return;
+    vkEl.style.display = vkOn ? '' : 'none';
+    imeBarEl.style.display = imeOn ? '' : 'none';
+    const open = vkOn || imeOn;
+    dockEl.style.display = open ? 'block' : 'none';
+    if (vkBtn) {
+      vkBtn.classList.toggle('active', vkOn);
+      vkBtn.setAttribute('aria-pressed', String(vkOn));
+    }
+    if (imeBtn) imeBtn.setAttribute('aria-pressed', String(imeOn));
+    // the terminal ends where the dock begins: measure, then refit, or
+    // the last row of the screen hides behind the keys
+    const h = open ? dockEl.offsetHeight : 0;
+    document.documentElement.style.setProperty('--dock-h', h + 'px');
+    refit();
+  }
 
   wireIme(term, sendInput);
   // a click anywhere in the terminal area must give the keyboard focus
@@ -1131,6 +1363,14 @@
     }, 0);
   });
 
+  // Toolbar buttons must not take the keyboard focus: on a phone that
+  // folds the on-screen keyboard away on every tap, and on a desktop it
+  // silently swallows the next typed character.
+  document.querySelectorAll('#bar button').forEach(function (b) {
+    b.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+  });
+
   term.focus();
+  buildDock();
   boot();
 })();
