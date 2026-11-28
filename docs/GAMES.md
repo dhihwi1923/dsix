@@ -86,6 +86,8 @@ cmatrix 的 `resize_screen()` 就保留当前尺寸。
 `\x1b[?1049h/l` 记住当前在不在备用屏幕，异常退出时走 `abandonRaw()`：恢复 line
 discipline、离开备用屏幕、复位 SGR、显示光标、补一个换行。
 
+![tetris 在一个 800x600 的窗口里](release/games-tetris-smallwindow.png)
+
 ## 那个「键盘没反应」的真相：窗口太小
 
 症状：真实键盘上三个俄罗斯方块都「控制不了」，2048 却正常；自动化测试里四个全好。
