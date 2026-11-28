@@ -3172,7 +3172,7 @@ export class Kernel implements IKernel {
 		// that state back to the shell (but leave `stty raw` alone: that
 		// did not come through this trap)
 		if (task.ttyRawMode && !c.tty.icanon)
-			c.tty.setModes(true, true, true);
+			c.tty.abandonRaw();
 	}
 
 	// implement kill on the Kernel because we need to adjust our

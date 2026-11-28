@@ -31,6 +31,7 @@ const suites = [
   ['micropython', 'MicroPython：脚本 / REPL / 终端状态'],
   ['vkbd',        '虚拟键盘与中文输入框：按键注入/换行/持久化'],
   ['nano',        'GNU nano：curses 渲染/编辑/保存/搜索/中文'],
+  ['games',       '娱乐程序：tint / 2048 / cmatrix（raw 模式、计时、退出恢复）'],
   ['toy',         '上传产物：/toy/<slug>/ 下无 COOP/COEP 也能跑'],
 ];
 
@@ -45,7 +46,7 @@ const fast = args.includes('--fast');
 const jobs = jobsValue ? Math.max(1, parseInt(jobsValue, 10) || 1) : 2;
 
 // the suites that catch most regressions, for a quick loop (~4 min)
-const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'vkbd', 'nano', 'toy']);
+const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'vkbd', 'nano', 'games', 'toy']);
 
 const selected = suites.filter(([name]) =>
   (only ? name === only : true) && (!fast || FAST.has(name)));

@@ -180,6 +180,10 @@ export class Tty {
 	icanon: boolean = true;
 	echo: boolean = true;
 	isig: boolean = true;
+	// did the program switch to the alternate screen (ncurses smcup)?
+	// A program that is force-killed never gets to send rmcup, and the
+	// shell would then paint its prompt onto a screen it cannot see.
+	altScreen: boolean = false;
 	private line: number[] = [];
 	private eofSeen: boolean = false;
 
@@ -287,6 +291,7 @@ export class Tty {
 		if (dbgOn()) dbg('tty: write ' + JSON.stringify(utf8Decode(data).slice(0, 80)));
 		if (!this.opts.onWrite)
 			return;
+		this.scanScreenMode(data);
 
 		// ONLCR: a real terminal driver turns "\n" into "\r\n" on
 		// output.  Programs (and their libc) assume that, so without
@@ -362,6 +367,7 @@ export class Tty {
 		this.icanon = true;
 		this.isig = true;
 		this.eofSeen = false;
+		this.altScreen = false;
 		this.lastLineText = '';   // the prompt the editor repaints behind
 		this.clearInput();
 		if (this.editor)
@@ -400,6 +406,48 @@ export class Tty {
 		}
 		if (!icanon)
 			this.releaseReader();
+	}
+
+	/** Watch the output stream for the alternate-screen switch. */
+	private scanScreenMode(d: Uint8Array): void {
+		for (let i = 0; i + 3 < d.length; i++) {
+			if (d[i] !== 0x1b || d[i + 1] !== 0x5b || d[i + 2] !== 0x3f)
+				continue;
+			// ?1049h/l, ?1047h/l and the old ?47h/l
+			let j = i + 3;
+			let n = 0;
+			while (j < d.length && d[j] >= 0x30 && d[j] <= 0x39) {
+				n = n * 10 + (d[j] - 0x30);
+				j++;
+			}
+			if (j === i + 3 || j >= d.length)
+				continue;
+			if (n !== 1049 && n !== 1047 && n !== 47)
+				continue;
+			if (d[j] === 0x68)        // 'h': enter
+				this.altScreen = true;
+			else if (d[j] === 0x6c)   // 'l': leave
+				this.altScreen = false;
+			i = j;
+		}
+	}
+
+	/**
+	 * A full-screen program died without cleaning up (^C, kill): put the
+	 * terminal back into a state the shell can use -- both the line
+	 * discipline and the screen.  Without this the prompt lands wherever
+	 * the program left the cursor, in whatever colour it last set, on an
+	 * alternate screen the shell does not own.
+	 */
+	abandonRaw(): void {
+		this.setModes(true, true, true);
+		let s = '';
+		if (this.altScreen) {
+			s += '\x1b[?1049l';
+			this.altScreen = false;
+		}
+		s += '\x1b[0m\x1b[?25h\r\n';
+		this.writeBytes(new Uint8Array(utf8ToBytes(s)));
 	}
 
 	/** The editor accepted a line: hand it to the reader. */

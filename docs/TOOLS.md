@@ -10,6 +10,14 @@
 `^O` 保存、`^X` 退出、`^K`/`^U` 剪切粘贴、`^W` 搜索、`^G` 帮助、多缓冲区、UTF-8。
 细节与限制见 [NANO.md](NANO.md)。
 
+## 游戏
+
+`tint` · `2048` · `cmatrix`
+
+三个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses：
+`tint` 是 TINT Is Not Tetris 0.07，`2048` 是 2048.c 1.0.3，`cmatrix` 是 cmatrix 2.0。
+玩法、实现细节和限制见 [GAMES.md](GAMES.md)。
+
 ## 文本
 
 `cat` · `head` · `tail` · `wc` · `tee` · `more` · `less` · `tac` · `rev` · `fold` · `expand` · `unexpand` · `nl` · `split` · `paste` · `shuf` · `cut` · `tr` · `sort` · `uniq` · `comm` · `cmp` · `diff` · `grep`

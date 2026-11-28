@@ -18,6 +18,11 @@ var SECTIONS = [
 		['cat head tail tac rev', 'dump and reverse text'],
 		['nl fold expand unexpand', 'line numbers, wrapping, tab conversion'],
 	]],
+	['games', [
+		['tint [-l LEVEL]', 'TINT Is Not Tetris: j/l move, k rotate, Space drop, q quit'],
+		['2048 [SCHEME]', '2048: arrows or wasd, q then y to quit'],
+		['cmatrix [-abrv]', 'the matrix rain: q or ^C to quit'],
+	]],
 	['search / compare', [
 		['grep -ivnclq PAT', 'regex search'],
 		['sed -n / s///', 'stream editor'],

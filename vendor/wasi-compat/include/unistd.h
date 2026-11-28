@@ -19,6 +19,10 @@ uid_t geteuid(void);
 gid_t getgid(void);
 gid_t getegid(void);
 
+/* no /dev/tty to name: see dsix_termios.c */
+char *ttyname(int fd);
+char *ttyname_r(int fd, char *buf, size_t buflen);
+
 #ifdef __cplusplus
 }
 #endif

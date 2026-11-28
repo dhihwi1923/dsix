@@ -140,3 +140,18 @@ int ioctl(int fd, int request, ...) {
 		return -1;
 	}
 }
+
+/* WASI has no /dev entries to name, and no way to open the controlling
+ * terminal by path.  Programs use ttyname() to reopen the terminal for a
+ * window-size query (cmatrix does, on SIGWINCH); answering NULL makes them
+ * keep the size they already have instead of failing loudly. */
+char *ttyname(int fd) {
+	(void)fd;
+	return NULL;
+}
+
+char *ttyname_r(int fd, char *buf, size_t buflen) {
+	(void)fd;
+	if (buflen) buf[0] = '\0';
+	return NULL;
+}

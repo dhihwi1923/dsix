@@ -41,33 +41,52 @@ const compatSrc = fs.readdirSync(compatDir)
 	.sort()
 	.map((f) => path.join(compatDir, f));
 
-function compile(emcc, src, outDir, isCxx = false) {
-	const base = path.basename(src, '.c');
-	const wasm = path.join(outDir, '.' + base + '.wasm');
-	execFileSync(emcc, [
-		src, ...compatSrc, '-Os',
+// Compile C sources into a wasm binary and wrap it in the DSIX host
+// layer.  `sources` are linked together with the termios/ioctl shim;
+// `opts` lets a caller add include/library directories and flags (the
+// games link ncurses, which lives outside the sysroot).
+export function compileWasm(cc, sources, workDir, opts = {}) {
+	const tag = opts.tag || path.basename(sources[0], '.c');
+	const wasm = path.join(workDir, '.' + tag + '.wasm');
+	const inc = opts.includeDirs || [];
+	const lib = opts.libDirs || [];
+	execFileSync(cc, [
+		...sources, ...compatSrc, '-Os',
 		'-I', path.join(compatDir, 'include'),
-		...(isCxx ? ['-fno-exceptions'] : []),
+		...inc.flatMap((d) => ['-I', d]),
+		...(opts.defines || []),
+		...(opts.cflags || []),
 		'-o', wasm,
 		'-Wl,--strip-all',
-		'--sysroot=' + path.join(path.dirname(path.dirname(emcc)), 'share/wasi-sysroot'),
-	], { stdio: ['ignore', 'ignore', 'pipe'] });
+		'--sysroot=' + path.join(path.dirname(path.dirname(cc)), 'share/wasi-sysroot'),
+		...lib.flatMap((d) => ['-L', d]),
+		...(opts.libs || []),
+	], { stdio: ['ignore', 'ignore', 'pipe'], maxBuffer: 1 << 26 });
+	return wrapBinary(fs.readFileSync(wasm), tag, wasm);
+}
 
-	const bin = fs.readFileSync(wasm);
-	fs.rmSync(wasm);
-
+// Reject a module the host cannot serve before it ever reaches a browser:
+// a missing import shows up as a page that boots and then fails to exec.
+function wrapBinary(bin, name, wasmPath) {
+	if (wasmPath) fs.rmSync(wasmPath);
 	const mod = new WebAssembly.Module(bin);
 	const exports = WebAssembly.Module.exports(mod).map((e) => e.name);
 	if (!exports.includes('memory') || !exports.includes('_start'))
-		throw new Error(base + ': wasm must export memory and _start; got ' + exports.join(','));
+		throw new Error(name + ': wasm must export memory and _start; got ' + exports.join(','));
 	const imports = WebAssembly.Module.imports(mod).map((i) => i.name);
 	const unknown = imports.filter((n) => !knownImports.has(n));
 	if (unknown.length)
-		throw new Error(base + ': host has no implementation for: ' + unknown.join(', '));
+		throw new Error(name + ': host has no implementation for: ' + unknown.join(', '));
 
 	let host = fs.readFileSync(hostTemplate, 'utf8');
 	host = host.split('__WASM_B64__').join(JSON.stringify(bin.toString('base64')));
-	return { name: base, code: host, wasmSize: bin.length };
+	return { name, code: host, wasmSize: bin.length };
+}
+
+function compile(emcc, src, outDir, isCxx = false) {
+	const base = path.basename(src, '.c');
+	return compileWasm(emcc, [src], outDir,
+		{ tag: base, cflags: isCxx ? ['-fno-exceptions'] : [] });
 }
 
 // WASI functions the host implements (see src/runtime/wasm-host.js)
