@@ -52,6 +52,19 @@ const GAMES = [
 		...CURSES,
 	},
 	{
+		name: 'tt',
+		version: '15.1',
+		dir: 'tt-15.1',
+		// the 1989 original: K&R C, own select() loop, high-score table
+		files: ['tt.c', 'utils.c', 'screen.c', 'pieces3.c', 'pieces4.c',
+			'pieces5.c', 'pieces7.c', 'game.c'],
+		cflags: ['-std=gnu89', '-w'],
+		...CURSES,
+		// usleep() needs _GNU_SOURCE in wasi-libc; -std=gnu89 because the
+		// program predates prototypes (implicit int declarations)
+		defines: [...CURSES.defines, '-D_GNU_SOURCE'],
+	},
+	{
 		name: 'cmatrix',
 		version: '2.0',
 		dir: 'cmatrix',

@@ -1,0 +1,69 @@
+diff -Naur pristine/screen.c b/screen.c
+--- a/screen.c	2026-11-28 19:25:29.627814580 +0800
++++ b/screen.c	2026-11-28 19:28:55.801344827 +0800
+@@ -190,9 +190,13 @@
+   mvaddch (GAME_DEPTH, 2*GAME_WIDTH+2, CORNER_CHAR);
+   addch (CORNER_CHAR);
+   
+-  /* XXX -- Harv's SYSV port uses standout()/standend() here */
+-  mvaddstr (0, 2*GAME_WIDTH+6, form ("%sTETRIS FOR TERMINALS%*s%s",
+-				     so_str, so_gunk, "", se_str));
++  /* The original printed the termcap "so"/"se" strings through curses,
++   * which worked on SunOS curses but is not what ncurses does: waddch()
++   * renders control characters as ^[ instead of passing the escape
++   * through.  Use the attribute the way Harv's SYSV port did. */
++  attron (A_STANDOUT);
++  mvaddstr (0, 2*GAME_WIDTH+6, "TETRIS FOR TERMINALS");
++  attroff (A_STANDOUT);
+   mvaddstr (2, 2*GAME_WIDTH+6, "Written by Mike Taylor");
+   mvaddstr (3, 2*GAME_WIDTH+6, "Email: mirk@uk.co.ssl");
+   mvaddstr (4, 2*GAME_WIDTH+6, "Started: Fri May 26 12:26:05 BST 1989");
+diff -Naur pristine/screen.h b/screen.h
+--- a/screen.h	2026-11-28 19:25:29.627814580 +0800
++++ b/screen.h	2026-11-28 19:28:55.801344827 +0800
+@@ -35,6 +35,8 @@
+ extern void clear_area ();
+ extern void setup_screen ();
+ extern void setup_curses ();
++extern void draw_raw (int piece_no, int orient, int y, int x, char *str);
++extern int ghost_height (int piece_no, int orient, int y, int x);
+ extern void update_scores ();
+ extern void draw_board ();
+ extern void draw_piece_and_ghost();
+diff -Naur pristine/tt.c b/tt.c
+--- a/tt.c	2026-11-28 19:25:29.627814580 +0800
++++ b/tt.c	2026-11-28 19:28:55.801344827 +0800
+@@ -43,8 +43,10 @@
+ 
+ /*-------------------------------------------------------------------------*/
+ 
+-char *LOCK_FILE = "/home/mike/lib/ttlock/ttlock";
+-char *SCORE_FILE = "/home/mike/lib/ttscores";
++/* DSIX: /var/games is the conventional place for score tables and it is
++ * the only writable directory the image guarantees for this. */
++char *LOCK_FILE = "/var/games/tt.lock";
++char *SCORE_FILE = "/var/games/tt.scores";
+ 
+ /* These four variables determine which game we're playing */
+ struct piece *pieces = pieces4;
+@@ -217,7 +219,10 @@
+   }  
+ #else /* LOCKF */
+   while (i++ < 5) {		/* Make up to five attempts */
+-    if ((lock_fd = open (LOCK_FILE, O_CREAT | O_EXCL, 0666)) != -1)
++    /* O_WRONLY is not optional here: wasi-libc rejects
++     * O_CREAT without an access mode (EINVAL), and a lock file is only
++     * ever created and closed. */
++    if ((lock_fd = open (LOCK_FILE, O_CREAT | O_WRONLY | O_EXCL, 0666)) != -1)
+       break;			/* If we succeed, then carry on */
+ 				/* Otherwise, if not due to exclusivity */
+     if (errno != EEXIST) {	/* then die with a system error */
+diff -Naur pristine/tt.h b/tt.h
+--- a/tt.h	2026-11-28 19:25:29.627814580 +0800
++++ b/tt.h	2026-11-28 19:28:55.801344827 +0800
+@@ -190,4 +190,4 @@
+ 
+ /* This is probably still the most portable way ... */
+ extern int read(), close(), sleep(), unlink(), write(), getuid();
+-extern void usleep();
++extern int usleep (unsigned);

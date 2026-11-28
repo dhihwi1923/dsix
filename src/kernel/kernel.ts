@@ -224,6 +224,13 @@ function flagsToString(flag: any): string {
 	case O_CREAT | O_WRONLY:
 	case O_CREAT | O_WRONLY | O_TRUNC:
 		return 'w';
+	// POSIX allows O_CREAT|O_EXCL with no access mode (read-only); node
+	// has no flag string for that, and 'wx' is what the caller means:
+	// create it, and fail if it is already there.  tt locks its score
+	// table exactly this way.
+	case O_CREAT | O_EXCL:
+	case O_CREAT | O_EXCL | O_TRUNC:
+		return 'wx';
 	case O_CREAT | O_WRONLY | O_EXCL:
 	case O_CREAT | O_WRONLY | O_EXCL | O_TRUNC:
 		return 'wx';

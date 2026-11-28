@@ -299,12 +299,23 @@ if (fs.existsSync(path.join(root, 'upstream/nano-8.7.1')) &&
 
 // The arcade programs (ttytris, 2048, cmatrix): real wasm, linked against
 // the same ncurses as nano.  Sources come from scripts/fetch-games.mjs.
-try {
-  const { buildGames } = await import('./build-games.mjs');
-  const nGames = buildGames(path.join(fsRoot, 'usr/bin'), log);
-  if (nGames) log(nGames + ' games');
-} catch (e) {
-  log('games skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+//
+// Hidden for now: on a real keyboard nothing that reads the tty through
+// ncurses with a timeout (all three Tetris ports) responds, while 2048 --
+// which reads with a plain blocking read -- is fine.  The build and the
+// sources stay here so the switch is one line.  `node scripts/build-games.mjs`
+// still installs them into dist/ for testing.
+const INSTALL_GAMES = false;
+if (INSTALL_GAMES) {
+  try {
+    const { buildGames } = await import('./build-games.mjs');
+    const nGames = buildGames(path.join(fsRoot, 'usr/bin'), log);
+    if (nGames) log(nGames + ' games');
+  } catch (e) {
+    log('games skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+  }
+} else {
+  log('games hidden (INSTALL_GAMES = false)');
 }
 
 // pack the image for the front-end: one .data file, no extensionless

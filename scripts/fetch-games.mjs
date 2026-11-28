@@ -6,6 +6,7 @@
 //
 // Result (untracked, like upstream/nano-*):
 //   upstream/games/ttytris    Tetris in the terminal (m-bartlett/ttytris)
+//   upstream/games/tt-15.1    tt -- the 1989 terminal Tetris (vendored tarball)
 //   upstream/games/2048       2048.c
 //   upstream/games/cmatrix    cmatrix
 //
@@ -14,6 +15,7 @@
 // Commits are pinned: the tree that was tested is the tree you get.
 
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +42,56 @@ const REPOS = [
 	{ name: '2048', repo: 'mevdschee/2048.c', commit: '90343eb209e84fa9687d596f5d5eecfdf7d4df51' },
 	{ name: 'cmatrix', repo: 'abishekvashok/cmatrix', commit: '5c082c64a1296859a11bee60c8c086655953a416' },
 ];
+
+/** Apply vendor/games/*.patch to a source tree, once. */
+function applyPatch(dir, patchFile, marker) {
+	if (!patchFile) return;
+	if (marker && treeContains(dir, marker)) {
+		log(path.basename(dir) + ': ' + path.basename(patchFile) + ' already applied');
+		return;
+	}
+	log(path.basename(dir) + ': applying ' + patchFile);
+	try {
+		execFileSync('patch', ['-p1', '-d', dir, '-i', path.join(root, patchFile),
+			'--forward', '-r', '-', '-s'], { stdio: 'inherit' });
+	} catch (e) {
+		console.error('fetch-games: ' + patchFile + ' did not apply');
+		process.exit(1);
+	}
+}
+
+// ---- vendored tarballs ------------------------------------------------
+// tt has no repository to pin: the tarball in the tree is the source of
+// record (it came from the author, not from a mirror).
+const TARBALLS = [
+	{
+		name: 'tt-15.1',
+		file: 'vendor/src/tt-15.1.tar.gz',
+		sha256: '523544242bc780167d4bd770c5b1b8550de6a29edd6dcfa11d2da4286509eb54',
+		patch: 'vendor/games/tt-dsix.patch',
+		marker: 'DSIX: /var/games',
+	},
+];
+
+function fetchTarball(t) {
+	const dst = path.join(gamesDir, t.name);
+	if (fs.existsSync(dst) && !force) { log(t.name + ' already exists (--force to re-fetch)'); return; }
+	fs.rmSync(dst, { recursive: true, force: true });
+	const src = path.join(root, t.file);
+	const sum = crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
+	if (sum !== t.sha256) {
+		console.error('fetch-games: ' + t.file + ' has the wrong checksum');
+		process.exit(1);
+	}
+	log('extracting ' + t.file);
+	execFileSync('tar', ['xzf', src, '-C', gamesDir], { stdio: 'inherit' });
+	if (!fs.existsSync(dst)) {
+		console.error('fetch-games: ' + t.file + ' had an unexpected layout');
+		process.exit(1);
+	}
+	applyPatch(dst, t.patch, t.marker);
+	log(t.name + ' ready');
+}
 
 /** Does any file under dir contain needle? (small trees only) */
 function treeContains(dir, needle) {
@@ -77,23 +129,10 @@ function fetchRepo(r) {
 	if (head !== r.commit)
 		log('WARNING: ' + r.name + ' is at ' + head.slice(0, 8) + ', not the tested ' + r.commit.slice(0, 8));
 	fs.rmSync(path.join(dst, '.git'), { recursive: true, force: true });
-	if (r.patch) {
-		const file = path.join(root, r.patch);
-		if (r.marker && treeContains(dst, r.marker)) {
-			log(r.name + ': ' + path.basename(r.patch) + ' already applied');
-		} else {
-			log(r.name + ': applying ' + r.patch);
-			try {
-				execFileSync('patch', ['-p1', '-d', dst, '-i', file, '--forward', '-r', '-', '-s'],
-					{ stdio: 'inherit' });
-			} catch (e) {
-				console.error('fetch-games: ' + r.patch + ' did not apply');
-				process.exit(1);
-			}
-		}
-	}
+	applyPatch(dst, r.patch, r.marker);
 	log(r.name + ' ready');
 }
 
 for (const r of REPOS) fetchRepo(r);
+for (const t of TARBALLS) fetchTarball(t);
 log('done');

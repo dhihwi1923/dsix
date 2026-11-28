@@ -10,13 +10,14 @@
 `^O` 保存、`^X` 退出、`^K`/`^U` 剪切粘贴、`^W` 搜索、`^G` 帮助、多缓冲区、UTF-8。
 细节与限制见 [NANO.md](NANO.md)。
 
-## 游戏
+## 游戏（默认不装）
 
-`ttytris` · `2048` · `cmatrix`
+`ttytris` · `tt` · `2048` · `cmatrix`
 
-三个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses：
-`ttytris` 是 m-bartlett/ttytris，`2048` 是 2048.c 1.0.3，`cmatrix` 是 cmatrix 2.0。
-玩法、实现细节和限制见 [GAMES.md](GAMES.md)。
+四个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses，但
+`scripts/build.mjs` 里 `INSTALL_GAMES = false`，所以镜像里没有它们：真实键盘上三个
+俄罗斯方块收不到键、2048 正常，原因还没查清。要装回去把那个开关改成 `true` 再
+`node scripts/build-games.mjs`。细节见 [GAMES.md](GAMES.md)。
 
 ## 文本
 

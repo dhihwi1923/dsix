@@ -93,7 +93,6 @@ function render() {
 	out += prin('Shell', (env.SHELL || '/bin/sh') + ' (dash)');
 	out += prin('Python', 'MicroPython 1.26.1 (wasm32)');
 	out += prin('Editor', 'GNU nano 8.7.1 (ncurses 6.4)');
-	out += prin('Games', 'ttytris · 2048 · cmatrix 2.0 (wasm)');
 	out += prin('Terminal', '/dev/tty1 (serial: /dev/ttyS0)');
 	out += prin('CPU', cpuLine);
 	out += prin('Memory', mem(memTotal - memFree) + ' / ' + mem(memTotal));

@@ -217,14 +217,12 @@ help      # 全部命令，按用途分组
 | `top` | `/proc` 实时视图（`-b` 批量、`-n` 次数、`-d` 间隔）；本内核没有 CPU 计时，`%CPU` 恒为 0 |
 | `more` / `less` | 分页器：space/b/enter/g/G/q，`less` 还有 `/` 搜索 |
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
-| `ttytris` `2048` `cmatrix` | 三个**原版**街机程序编成 wasm：ttytris（终端俄罗斯方块）、2048.c 1.0.3、cmatrix 2.0。raw 模式 + 帧计时器 + `^C` 打死全屏程序后恢复屏幕（见 [docs/GAMES.md](docs/GAMES.md)） |
+| `ttytris` `tt` `2048` `cmatrix` | 四个**原版**街机程序编成 wasm：ttytris、tt（1989 年的终端俄罗斯方块）、2048.c 1.0.3、cmatrix 2.0。**目前 `INSTALL_GAMES = false`，默认不装**（真实键盘上三个俄罗斯方块收不到键，原因待查），见 [docs/GAMES.md](docs/GAMES.md) |
 
 编辑器用法：
 
 ```
 nano file.txt    # 真 GNU nano：^O 保存、^X 退出、^W 搜索、^G 帮助
-ttytris          # 俄罗斯方块：方向键移动/硬降，s/d 旋转，r 暂存
-cmatrix          # 矩阵雨，q 退出
 vi file.txt      # i 进入插入，Esc 回普通，:wq 保存退出
 ed -p '> ' f.txt # a 追加、. 结束、1,$p 打印、w 保存、q 退出
 ```
