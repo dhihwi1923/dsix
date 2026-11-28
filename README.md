@@ -397,6 +397,25 @@ Cross-Origin-Embedder-Policy: require-corp
 平台兼容性：Cloudflare Pages / Netlify / Vercel（用 `_headers` 或 `vercel.json`）/ 自建 nginx 都可以；
 **GitHub Pages 不行**（不支持自定义响应头）。
 
+### 打包发布
+
+```bash
+npm run build       # dist/（含 fs.data）
+npm run pack:site   # → site/ + site.zip + deploy/nginx.conf
+```
+
+`site/` 只含页面真正会取的文件：`index.html`、`terminal.js`、`vendor/`、`fs/boot/kernel.js`、
+`fs.data` —— `dist/fs/` 那 10 MB 是生成 `fs.data` 的原料，谁也不会去请求它。包里附带两个
+「头」文件：`site/_headers`（Cloudflare Pages / Netlify 自动读取）和 `deploy/nginx.conf`
+（一个已经写好 COOP/COEP 的 server 块，改 `server_name` 和 `root` 即可）。
+
+```bash
+rsync -av --delete site/ host:/var/www/br/
+```
+
+放到子域名上要一条 DNS 记录；不想动 DNS 就放到路径下（`dhihwi1923.qzz.io/br/`），把
+`location /br/` 里加同样的三个 `add_header` 即可 —— 头是「按文档路径」生效的。
+
 一个容易误会的地方：`curl` 并不是真的出网。内核的 socket 是进程内模拟，
 `connect()` 只接受 `localhost` 且只连内核内部的端口注册表（`kernel.ts` 里写着
 `TODO connect(): only localhost supported for now`）。所以没有任何真实网络出口。

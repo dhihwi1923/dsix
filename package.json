@@ -16,7 +16,8 @@
     "audit": "node test/audit-shell.mjs",
     "test:one": "node scripts/test-all.mjs",
     "pack:toy": "node scripts/pack-toy.mjs",
-    "pack:fs": "node scripts/pack-fs.mjs"
+    "pack:fs": "node scripts/pack-fs.mjs",
+    "pack:site": "node scripts/pack-site.mjs"
   },
   "dependencies": {
     "browserfs-browsix-tmp": "^0.5.15",
