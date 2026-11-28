@@ -96,3 +96,25 @@ int flock(int fd, int operation) {
 	(void)operation;
 	return 0;
 }
+
+/* No subprocesses: WASI cannot fork or exec.  Programs that try a shell
+ * escape (less's '!' command, LESSOPEN preprocessors) get ENOSYS instead
+ * of a link error. */
+int system(const char *cmd) {
+	(void)cmd;
+	errno = ENOSYS;
+	return -1;
+}
+
+FILE *popen(const char *cmd, const char *mode) {
+	(void)cmd;
+	(void)mode;
+	errno = ENOSYS;
+	return (FILE *)0;
+}
+
+int pclose(FILE *f) {
+	(void)f;
+	errno = ENOSYS;
+	return -1;
+}

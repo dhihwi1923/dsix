@@ -215,7 +215,7 @@ help      # 全部命令，按用途分组
 | `ed` | 行编辑器：地址 `. $ N /re/ ?re/ +N -N`、`a i c d p n l = j m t u`、`s/re/repl/[g]`、`g/re/cmd`、`w wq q q! r e f` |
 | `awk` | 模式-动作、`$0..$NF`、`NR NF FS OFS ORS`、数组、`if/while/for/for-in`、`print/printf`、`BEGIN/END`、范围模式、`sub gsub split match substr index length toupper tolower sprintf` |
 | `top` | `/proc` 实时视图（`-b` 批量、`-n` 次数、`-d` 间隔）；本内核没有 CPU 计时，`%CPU` 恒为 0 |
-| `more` / `less` | 分页器：space/b/enter/g/G/q，`less` 还有 `/` 搜索 |
+| `more` / `less` | **真的 GNU less 668**（wasm + ncurses）：space/b、`g`/`G`、`/`搜索、`n`/`N`、`-N` 行号、`-S` 不折行；`more` 是同一个程序在 `argv[0]=more` 时的 more 模式 |
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
 | `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `tetris` `wargames` … | **bsd-games 2.17** 的精简移植（13 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
 | `2048` `cmatrix` | 两个**原版**街机程序编成 wasm：2048.c 1.0.3、cmatrix 2.0（俄罗斯方块在 bsd-games 那组里）。见 [docs/GAMES.md](docs/GAMES.md) |
@@ -827,7 +827,7 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
   而不是 ioctl(2) —— 因为预编译的 browser-node 里 ioctl/tty 都是空桩。这是有意的过渡 ABI。
 - ℹ️ `/dev` 与 `/proc` 是**内核合成**的目录（`ls /dev` 能看到 `null`/`zero`/`tty`…，
   `ls -l` 显示 `crw-rw-rw-` 与 major,minor），它们不在只读 XHR 文件系统里。
-- ❌ **全屏程序**：`vim`/`less`/`top` —— 需要 `TERMIOS` 真正生效（目前 `TCSETS` 接受但忽略）与 `TIOCGWINSZ` 在用户态的接线
+- ✅ **全屏程序**：`nano`、`less`/`more`、`tetris`、`snake`、`gomoku` 都是真 wasm，raw 模式、`TIOCGWINSZ`、`select` 超时全部走通了；`top` 是本项目自己的 JS 实现
 - ❌ **wasm 程序**：`/usr/bin/ld` 依赖同步系统调用路径；`Atomics.wake` 已修（改为 `notify`），但尚未端到端验证
 - ❌ **SIGPIPE 语义**：目前以退出码 141 近似，而非真信号
 - ⚠️ 移动端**真机**未验证：虚拟键盘/中文输入框的逻辑有 32 项自动化测试覆盖，

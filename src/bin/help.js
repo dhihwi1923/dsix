@@ -14,7 +14,7 @@ var SECTIONS = [
 		['nano FILE', 'GNU nano: ^O save, ^X exit, ^W search, ^G help'],
 		['vi FILE', 'modal editor: i insert, Esc normal, :wq save, :q quit'],
 		['ed [-p PS] FILE', 'line editor: a append, . end, 1,$p print, w write, q quit'],
-		['less / more FILE', 'pager: space/b, g/G, /search, q'],
+		['less / more FILE', 'real GNU less 668: space/b, g/G, /search, n/N, -N'],
 		['cat head tail tac rev', 'dump and reverse text'],
 		['nl fold expand unexpand', 'line numbers, wrapping, tab conversion'],
 	]],

@@ -30,6 +30,7 @@ DSIX 自己的代码，会**静态链接进每一个 wasm 程序**。因此每�
 
 | 程序 | 版本 | 许可 | 从哪来 | 我们的改动 |
 |---|---|---|---|---|
+| GNU less（也作为 `more`） | 668 | GPL-3.0-or-later **或** Less License（二选一） | `scripts/fetch-less.mjs`（Debian pool） | `vendor/less/less-dsix.patch`（去掉 setjmp：信号进不到 wasm，那段是死代码） |
 | GNU nano | 8.7.1 | GPL-3.0-or-later | `scripts/fetch-nano.mjs`（nano-editor.org） | `vendor/nano/nano-wasi.patch`（一处 gnulib 桩） |
 | cmatrix | 2.0 | GPL-3.0-or-later | `scripts/fetch-games.mjs`（GitHub） | `vendor/games/cmatrix-config.h`（手写 config.h） |
 | 2048.c | 1.0.3 | MIT | `scripts/fetch-games.mjs`（GitHub） | 无 |

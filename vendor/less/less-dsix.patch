@@ -1,0 +1,47 @@
+diff -Naur a/os.c b/os.c
+--- a/os.c	2026-11-28 22:22:56.187341192 +0800
++++ b/os.c	2026-11-28 22:22:56.195341259 +0800
+@@ -22,7 +22,6 @@
+ 
+ #include "less.h"
+ #include <signal.h>
+-#include <setjmp.h>
+ #if MSDOS_COMPILER==WIN32C
+ #include <windows.h>
+ #endif
+@@ -52,19 +51,15 @@
+ #endif
+ 
+ /*
+- * BSD setjmp() saves (and longjmp() restores) the signal mask.
+- * This costs a system call or two per setjmp(), so if possible we clear the
+- * signal mask with sigsetmask(), and use _setjmp()/_longjmp() instead.
+- * On other systems, setjmp() doesn't affect the signal mask and so
+- * _setjmp() does not exist; we just use setjmp().
++ * DSIX: wasm has no setjmp/longjmp (it needs the exception-handling
++ * proposal), and the only user of it here is intread()'s "jump out of a
++ * blocking read from a signal handler".  Signals cannot reach a wasm
++ * process in DSIX at all -- ^C and SIGWINCH are handled by the kernel --
++ * so both sides of that dance are dead code.  Make them no-ops: iread()
++ * never sees a stale jump, and intread() does nothing.
+  */
+-#if HAVE__SETJMP && HAVE_SIGSETMASK
+-#define SET_JUMP        _setjmp
+-#define LONG_JUMP       _longjmp
+-#else
+-#define SET_JUMP        setjmp
+-#define LONG_JUMP       longjmp
+-#endif
++#define SET_JUMP(label) 0
++#define LONG_JUMP(label, val) do { } while (0)
+ 
+ public int reading;
+ public lbool waiting_for_data;
+@@ -72,7 +67,6 @@
+ 
+ /* Milliseconds to wait for data before displaying "waiting for data" message. */
+ static int waiting_for_data_delay = 4000;
+-static jmp_buf read_label;
+ 
+ extern int sigs;
+ extern int ignore_eoi;

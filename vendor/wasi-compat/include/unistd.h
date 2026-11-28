@@ -19,6 +19,13 @@ uid_t geteuid(void);
 gid_t getgid(void);
 gid_t getegid(void);
 
+/* no fork/exec: these always fail with ENOSYS (see dsix_bsd.c) */
+struct _IO_FILE;
+typedef struct _IO_FILE FILE;
+FILE *popen(const char *cmd, const char *mode);
+int pclose(FILE *f);
+int system(const char *cmd);
+
 /* BSD program-name helpers, implemented in dsix_bsd.c next to err(3) */
 void setprogname(const char *name);
 const char *getprogname(void);

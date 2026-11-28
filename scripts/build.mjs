@@ -297,6 +297,17 @@ if (fs.existsSync(path.join(root, 'upstream/nano-8.7.1')) &&
   }
 }
 
+// GNU less (and `more`, which is less under a different argv[0]): an
+// autotools port, so it gets its own script.
+if (fs.existsSync(path.join(root, 'upstream/less-668/configure'))) {
+  try {
+    const { buildLess } = await import('./build-less.mjs');
+    buildLess(path.join(fsRoot, 'usr/bin'), { noPack: true });
+  } catch (e) {
+    log('less skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+  }
+}
+
 // The arcade programs (2048, cmatrix): real wasm, linked against the
 // same ncurses as nano.  Sources come from scripts/fetch-games.mjs.
 // Tetris comes from bsd-games instead (scripts/build-bsdgames.mjs).

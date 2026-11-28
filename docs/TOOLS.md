@@ -27,7 +27,13 @@ bsd-games 2.17 的精简移植，见 [BSDGAMES.md](BSDGAMES.md)。
 
 ## 文本
 
-`cat` · `head` · `tail` · `wc` · `tee` · `more` · `less` · `tac` · `rev` · `fold` · `expand` · `unexpand` · `nl` · `split` · `paste` · `shuf` · `cut` · `tr` · `sort` · `uniq` · `comm` · `cmp` · `diff` · `grep`
+![less 在 DSIX 里](release/viewers-less.png)
+
+`less` · `more` —— **真的 GNU less 668**（wasm + ncurses）：
+space/b 翻页、`g`/`G`、`/` 搜索、`n`/`N`、`-N` 行号、`-S` 不折行；`more` 是同一程序在
+`argv[0]=more` 时的 more 模式（`--More--` 提示）。
+
+`cat` · `head` · `tail` · `wc` · `tee` · `tac` · `rev` · `fold` · `expand` · `unexpand` · `nl` · `split` · `paste` · `shuf` · `cut` · `tr` · `sort` · `uniq` · `comm` · `cmp` · `diff` · `grep`
 
 ## 查找/信息
 
