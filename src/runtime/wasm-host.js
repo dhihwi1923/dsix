@@ -129,7 +129,15 @@
 	function kernelCwd() {
 		if (cwdCache !== null) return cwdCache;
 		var n = syscallSync(183, DATA, 512, 0, 0, 0, 0);
-		cwdCache = (n > 0) ? dec.decode(s8.subarray(DATA, DATA + n)) : '/';
+		if (n > 0) {
+			// TextDecoder refuses a view over shared memory ("must not be
+			// shared"), so take a copy first
+			var bytes = new Uint8Array(n);
+			bytes.set(s8.subarray(DATA, DATA + n));
+			cwdCache = dec.decode(bytes);
+		} else {
+			cwdCache = '/';
+		}
 		return cwdCache;
 	}
 
@@ -146,8 +154,13 @@
 		if (first.length > 1000) first = first.slice(0, 1000);
 		for (var i = 0; i < first.length; i++) s8[off1 + i] = first.charCodeAt(i);
 		s8[off1 + first.length] = 0;
-		s8.set(heap8.subarray(ptr, ptr + n), off2);
-		s8[off2 + n] = 0;
+		// Fallback is ROOT-relative, not relative to the cwd again:
+		// wasi-libc strips the leading "/" before handing us a path
+		// ("/tmp/x" arrives as "tmp/x"), so retrying the raw text would
+		// just resolve against the same cwd and fail twice.
+		s8[off2] = 0x2f;
+		s8.set(heap8.subarray(ptr, ptr + n), off2 + 1);
+		s8[off2 + n + 1] = 0;
 		return { first: off1, second: off2 };
 	}
 

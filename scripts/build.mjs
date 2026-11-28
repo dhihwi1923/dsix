@@ -214,6 +214,21 @@ fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '全程使用Deepseek V4.1 Flash开发。\n' +
   'Enjoy it!\n\n');
 fs.writeFileSync(path.join(fsRoot, 'etc/hostname'), 'browsix\n');
+// login shells read $ENV: this is how the console lands in the account's
+// home directory instead of /.  The variable is unset right after the cd
+// so a nested `sh` does not jump there too.
+fs.writeFileSync(path.join(fsRoot, 'etc/profile'),
+  '# sourced by interactive dash shells (via $ENV)\n' +
+  'if [ -n "$DSIX_LOGIN_HOME" ]; then\n' +
+  '\tcd "$DSIX_LOGIN_HOME" 2>/dev/null\n' +
+  '\tunset DSIX_LOGIN_HOME\n' +
+  'fi\n');
+// every account needs somewhere to land
+for (const home of ['root', 'home/browsix']) {
+  const dir = path.join(fsRoot, home);
+  if (!fs.existsSync(dir))
+    fs.mkdirSync(dir, { recursive: true });
+}
 // git identity, so `uname -r/-v` name the revision this image was built
 // from
 fs.writeFileSync(path.join(fsRoot, 'etc/dsix-release'),

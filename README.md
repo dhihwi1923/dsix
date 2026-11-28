@@ -127,6 +127,9 @@ This project aims to carry on the spirit of Browsix and bring a fully POSIX-comp
 
 - 登录成功后打印 `/etc/motd`，再起 shell；`exit` 回到登录提示符（getty 行为：
   login 进程退出后前端立刻起一个新的）
+- 登录 shell **落在自己的家目录**（`/home/browsix`、`/root`）：`login` 把
+  `DSIX_LOGIN_HOME` 放进环境，`/etc/profile`（经 `$ENV` 被 dash 读取）`cd` 过去并
+  立刻 unset，所以嵌套 `sh` 不会跟着跳回家目录
 - 登录 shell 的身份是**真的**（`BROWSIX_UID` → 内核 `Task.uid`），`id` 显示
   `uid=1000(browsix)`，作业控制、`su`、`/proc/self/status` 都一致
 - 想给 root 设口令：`su -c 'passwd root'`（`su` 仍允许空口令 root，因为这是

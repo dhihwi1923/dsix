@@ -84,6 +84,9 @@ static void normalize(char *path)
 	}
 	if (out == path)
 		*out++ = '/';
+	/* a trailing slash is not part of a real path ("/tmp/" -> "/tmp") */
+	if (out > path + 1 && out[-1] == '/')
+		out--;
 	*out = '\0';
 	(void)at_start;
 }

@@ -114,6 +114,10 @@ function startShell(info, user) {
 	env.USER = user;
 	env.LOGNAME = user;
 	env.HOME = info.home;
+	// the shell starts in /; /etc/profile is what moves it to the home
+	// directory (and unsets the marker afterwards)
+	env.ENV = '/etc/profile';
+	env.DSIX_LOGIN_HOME = info.home;
 	env.SHELL = info.shell;
 	env.BROWSIX_UID = info.uid;
 	env.BROWSIX_GID = info.gid;

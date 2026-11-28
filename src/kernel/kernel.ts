@@ -478,11 +478,15 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 			sysret(0);
 		},
 		183: (bufp: number, size: number): void => { // getcwd
+			// utf8ToBytes() returns a plain array here (not a typed
+			// array), so .byteLength was undefined and getcwd(2) always
+			// answered a zero-length string -- which is why every wasm
+			// program resolved its relative paths against "/".
 			let cwd = utf8ToBytes(sys.getcwd(task));
-			if (cwd.byteLength > size)
-				cwd = cwd.subarray(0, size);
-			task.heapu8.subarray(bufp, bufp+size).set(cwd);
-			sysret(cwd.byteLength);
+			if (cwd.length > size)
+				cwd = cwd.slice(0, size);
+			task.heapu8.subarray(bufp, bufp + size).set(cwd, 0);
+			sysret(cwd.length);
 		},
 		195: (pathp: number, bufp: number): void => { // stat64
 			let path = stringAt(pathp);
