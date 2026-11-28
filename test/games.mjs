@@ -99,6 +99,7 @@ await page.keyboard.press('a');
 await page.waitForTimeout(500);
 await page.keyboard.press('q');
 check(await wait(/QUIT\? \(y\/n\)/, 5000), 'q 之后问 QUIT? (y/n)');
+await page.waitForTimeout(400);      // let the prompt's repaint finish
 await page.keyboard.press('y');
 check(await settle(), 'y 退出回到 shell');
 check((await ttyState()).icanon, '2048 退出后 icanon 回来了');
@@ -124,6 +125,46 @@ await page.waitForTimeout(1500);
 await page.keyboard.press('Control+c');
 check(await settle(), '^C 能打断正在跑的游戏');
 check((await ttyState()).icanon, '^C 之后终端回到 cooked');
+
+// ---- the Chinese input box must hand the keyboard back ----------------
+// The bar exists because a system IME cannot always reach xterm's hidden
+// textarea.  If the focus stayed in that box, a running full-screen
+// program looked keyboard-dead: every keystroke landed in the box.
+const boardMinX = () => page.evaluate(() => {
+	const b = window.__term.buffer.active;
+	let min = 999;
+	for (let y = 0; y < b.length; y++) {
+		const l = b.getLine(y); if (!l) continue;
+		for (let x = 40; x < 80; x++) {
+			const c = l.getCell(x); if (!c) continue;
+			const bg = c.getBgColor();
+			if (bg > 0 && bg < 8) min = Math.min(min, x);
+		}
+	}
+	return min;
+});
+
+await page.click('#btn-ime');
+await page.waitForTimeout(300);
+check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'ime-input'),
+	'打开中文输入框后焦点在输入框上');
+await page.fill('#ime-input', 'tint');
+await page.click('#ime-send');
+check(await wait(/Choose a level/, 15000), '从输入框发送的命令真的进了终端');
+await page.fill('#ime-input', '1');
+await page.click('#ime-send');
+check(await wait(/H E L P/, 15000), '从输入框回答关卡，游戏收到了');
+const minXBefore = await boardMinX();
+await page.keyboard.press('j');
+await page.waitForTimeout(400);
+await page.keyboard.press('j');
+await page.waitForTimeout(1200);
+const minXAfter = await boardMinX();
+check(minXAfter < minXBefore, '发送后焦点回到终端，键盘能控制 tint（' +
+	minXBefore + ' → ' + minXAfter + '）');
+await page.keyboard.press('q');
+await settle();
+await page.click('#btn-ime');
 
 // ---- no leftovers ----------------------------------------------------
 const last = await ttyState();

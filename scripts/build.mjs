@@ -155,11 +155,15 @@ for (const f of fs.readdirSync(binDir)) {
 log(nBins + ' utilities');
 
 // our own programs (plain JS, run on browser-node like the rest)
+// Temporarily not installed: the source stays in the tree, but the
+// program does not go into the image.
+const DISABLED_BINS = new Set(['neofetch']);
 let nExtra = 0;
 const srcBin = path.join(root, 'src/bin');
 if (fs.existsSync(srcBin)) {
   for (const f of fs.readdirSync(srcBin)) {
     if (!f.endsWith('.js')) continue;
+    if (DISABLED_BINS.has(f.replace(/\.js$/, ''))) continue;
     let body = fs.readFileSync(path.join(srcBin, f), 'utf8');
     if (!body.startsWith('#!')) body = '#!/usr/bin/env node\n' + body;
     // local programs shadow the packaged coreutils of the same name

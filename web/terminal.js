@@ -1354,6 +1354,15 @@
     // line.
     pasteToTerminal(withEnter ? text + '\r' : text);
     imeInput.value = '';
+    // Hand the keyboard back to the terminal.  The bar exists to get a
+    // line *into* the program (a Chinese IME the browser cannot reach),
+    // not to keep the focus: leaving it here made a running full-screen
+    // program look keyboard-dead, because every later keystroke landed in
+    // this input box instead of the tty.
+    const pane = paneOf(activeConsole);
+    if (pane && pane.term) {
+      try { pane.term.focus(); } catch (e) {}
+    }
   }
 
   function applyDock() {
