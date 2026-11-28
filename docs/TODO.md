@@ -184,6 +184,18 @@ node scripts/build-micropython.mjs   # 编 micropython-w（npm run build 会自�
 
 ### P2 — 技术债 / 增强
 
+**P1-3 nano 移植（📋 已规划，未动手）**
+
+完整规划见 [`docs/NANO.md`](NANO.md)。结论先放这：
+
+- 真正的阻塞不在 nano，在**终端控制只做给了 JS 用户态**：wasm 侧没有 `termios.h`，
+  `sys/ioctl.h` 只剩 `FIONREAD`/`FIONBIO`，改窗口大小时的 `SIGWINCH` 也投递不到 wasm 进程
+- 所以第一步是 P0 探针 + P1 的 `termios/ioctl` 垫片（~1.5 天，以后 `vim`/`less` 都能用）
+- 然后 ncurses 交叉编译（时间盒 2 天），失败就切自写 mini-curses；两条路都不行才考虑 JS 重写
+- 全流程 8–9 天，二进制 ~0.5 MB
+
+---
+
 **P2-1 emterpreter / dash 重编（❌ 探针不通过，卡在工具链）**
 
 结论和证据都写进 `docs/BENCH.md` 了，要点：
