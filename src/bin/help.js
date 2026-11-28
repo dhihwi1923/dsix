@@ -71,6 +71,7 @@ var SECTIONS = [
 		['caesar N, morse, pig', 'ROT-N, Morse code, pig latin (all read stdin)'],
 		['pom', 'moon phase for now'],
 		['rain, snake, gomoku', 'curses: rain, snake (x quits), gomoku (h8 to move)'],
+		['tetris', 'j/l move, k rotate, space drop, p pause, q quit'],
 		['wargames', 'the 1983 film, as a shell script'],
 	]],
 	['programming', [

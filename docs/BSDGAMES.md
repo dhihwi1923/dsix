@@ -1,4 +1,4 @@
-# bsd-games：12 个程序和 1 个脚本
+# bsd-games：13 个程序和 1 个脚本
 
 > 状态：**能用**。bsd-games 2.17 里挑出不需要数据文件、不需要 `fork(2)` 的
 > 那些，直接编成 wasm32-wasip1，链的是和 `nano` 同一份 ncurses。
@@ -19,6 +19,7 @@
 | `rain` | 字符雨，`^C` 停 | 205 KB |
 | `snake` | 贪吃蛇，`x` 退出 | 221 KB |
 | `gomoku` | 五子棋（先选 black/white，再输坐标如 `h8`） | 220 KB |
+| `tetris` | 俄罗斯方块：`j`/`l` 移动、`k` 旋转、空格直落、`p` 暂停、`q` 退出 | 134 KB |
 | `wargames` | 1983 年那部电影，原版是 `/bin/sh` 脚本，原样装进去 | — |
 
 ```
@@ -27,7 +28,7 @@ echo hello world | caesar 3      # khoor zruog
 echo abc | pig                   # abcway
 echo SOS | morse                 # dit dit dit / daw daw daw / ...
 pom                              # The Moon is Waning Gibbous (80% of Full)
-rain / snake / gomoku / wargames
+rain / snake / gomoku / tetris / wargames
 ```
 
 ## 怎么做的
@@ -62,6 +63,20 @@ wasi-libc 是 musl 系的，BSD 那套工具函数和头文件基本没有：
 
 `umask()`（WASI 没有权限位）是给 `tt` 加的，bsd-games 也用它。
 
+### tetris 的两个额外问题
+
+它原来用 `setjmp`/`longjmp` 来"原子地"改 tty 状态（`SIGTSTP` 打断时跳回去重来），
+wasm 没有 `setjmp`，而 DSIX 的 `^Z` 又是内核直接停进程、不到 wasm 里。
+`vendor/games/bsdgames-tetris-no-setjmp.patch` 把这一段换成注释（保留
+`stopset()` 的其余部分），逻辑上等价——那段代码在我们的信号模型下本来就不会执行。
+
+另一个是**真的内核 bug**：`open(path, O_CREAT|O_RDWR)` 建出来的 fd 不能读。
+wasi-libc 在带 `O_CREAT` 时只申请写权限，host 层原来据此把访问模式猜成"只写"（`flags |= 1`），
+于是 `fopen(path, "r+")` 打开一个尚不存在的文件之后，`fread` 会失败
+（BrowserFS 报 `EPERM: File not opened for reading`）。host 现在在拿不到访问模式时猜
+"读写"（`flags |= 2`）：只会写仍然没问题，会写会读的才是常见用法。
+tetris 的高分表正是这么打开的。
+
 ## 只挑了一部分，为什么
 
 `bsd-games` 一共 ~40 个程序，剩下这些**没有**移植，原因分三类：
@@ -72,8 +87,8 @@ wasi-libc 是 musl 系的，BSD 那套工具函数和头文件基本没有：
   （辅助数据或记分文件格式）。
 - **要 `fork`/`exec`/`pty`**：`atc`（要 `fork` 出控制塔）、`hunt`（要 socket 和 `fork`）、
   `dm`（daemon）。
-- **要 `setjmp`/`longjmp` 或 `alarm`**：`tetris`（SIGTSTP 用 `longjmp` 重画）、`worm`/`worms`
-  （靠 `alarm(1)` 走时钟），wasm 的异常处理和信号目前到不了进程里。
+- **要 `alarm`**：`worm`/`worms`（靠 `alarm(1)` 走时钟），信号目前到不了 wasm 进程
+  ——`tetris` 原先也用 `setjmp`，但它那套只服务于 `SIGTSTP`，patch 掉就行。
 
 数据文件那类其实可以做——把数据打进镜像、给 `fortune` 生成 `.dat` 都只是构建步骤；
 fork 那类要等内核的 `fork()` 支持。
@@ -81,9 +96,9 @@ fork 那类要等内核的 `fork()` 支持。
 ## 测试
 
 ```
-node scripts/test-all.mjs bsdgames --jobs 1     # 21 项，约 32 秒
+node scripts/test-all.mjs bsdgames --jobs 1     # 26 项，约 35 秒
 ```
 
 覆盖：`primes` 的区间边界、`caesar`/`pig`/`morse`/`pom`/`number` 的输出、`wargames`
 脚本能跑、`rain` 画面在动且 `^C` 停得掉、`snake` 画得出场地并 `x` 退出、`gomoku`
-能选边落子，以及每个 curses 程序退出后终端回到 cooked、没有页面异常。
+能选边落子、`tetris` 直落加分并写出高分表，以及每个 curses 程序退出后终端回到 cooked、没有页面异常。

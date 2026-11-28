@@ -1,0 +1,46 @@
+diff -Naur ta/tetris/screen.c tb/tetris/screen.c
+--- a/tetris/screen.c	2026-11-28 20:02:21.194332416 +0800
++++ b/tetris/screen.c	2026-11-28 20:02:21.210332556 +0800
+@@ -41,7 +41,6 @@
+ 
+ #include <sys/ioctl.h>
+ 
+-#include <setjmp.h>
+ #include <signal.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -210,9 +209,6 @@
+ #endif
+ }
+ 
+-/* this foolery is needed to modify tty state `atomically' */
+-static jmp_buf scr_onstop;
+-
+ static void
+ stopset(sig)
+ 	int sig;
+@@ -224,7 +220,6 @@
+ 	sigemptyset(&sigset);
+ 	sigaddset(&sigset, sig);
+ 	(void) sigprocmask(SIG_UNBLOCK, &sigset, (sigset_t *)0);
+-	longjmp(scr_onstop, 1);
+ }
+ 
+ static void
+@@ -262,11 +257,12 @@
+ 	if ((ttou = signal(SIGTTOU, stopset)) == SIG_IGN)
+ 		(void) signal(SIGTTOU, SIG_IGN);
+ 	/*
+-	 * At last, we are ready to modify the tty state.  If
+-	 * we stop while at it, stopset() above will longjmp back
+-	 * to the setjmp here and we will start over.
++	 * The original saved a setjmp() here and longjmp()ed back from
++	 * stopset() so the tty state would be restored "atomically" if a
++	 * SIGTSTP arrived mid-change.  wasm has no setjmp, and DSIX
++	 * cannot deliver SIGTSTP to a wasm process anyway (^C and ^Z are
++	 * handled by the kernel: the process is stopped or killed).
+ 	 */
+-	(void) setjmp(scr_onstop);
+ 	(void) sigprocmask(SIG_SETMASK, &osigset, (sigset_t *)0);
+ 	Rows = 0, Cols = 0;
+ 	if (ioctl(0, TIOCGWINSZ, &ws) == 0) {

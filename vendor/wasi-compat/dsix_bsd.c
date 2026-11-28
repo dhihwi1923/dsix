@@ -89,3 +89,10 @@ int setgid(gid_t gid) { (void)gid; return 0; }
 int setegid(gid_t gid) { (void)gid; return 0; }
 int setregid(gid_t rgid, gid_t egid) { (void)rgid; (void)egid; return 0; }
 int setreuid(uid_t ruid, uid_t euid) { (void)ruid; (void)euid; return 0; }
+
+/* no-op flock: see include/sys/file.h */
+int flock(int fd, int operation) {
+	(void)fd;
+	(void)operation;
+	return 0;
+}

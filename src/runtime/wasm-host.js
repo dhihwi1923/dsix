@@ -364,8 +364,14 @@
 		if (oflags & 4) flags |= 128;
 		if (oflags & 8) flags |= 512;
 		if (fdflags & 1) flags |= 1024;
+		// wasi-libc asks for FD_WRITE only when O_CREAT is set, so the
+		// access mode is not in the rights (it cannot know whether the
+		// file it is creating should be readable).  Assume read/write:
+		// a program that creates a file and reads it back is common
+		// (fopen(path, "r+") on a missing file), while a write-only fd
+		// can still be written to.
 		if ((flags & 3) === 0 && (flags & (64 | 512 | 1024)))
-			flags |= 1;
+			flags |= 2;
 		var ret = tryPath(pathPtr, function (at) {
 			return syscallSync(5, at, flags, 0o666, 0, 0, 0);
 		});

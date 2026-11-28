@@ -159,4 +159,10 @@ int tcflow(int, int);
 }
 #endif
 
+/* BSD termios names the tab-expansion bit OXTABS (it is what TAB3 acts
+ * on).  DSIX does no output processing, so it is always clear. */
+#ifndef OXTABS
+#define OXTABS	0
+#endif
+
 #endif

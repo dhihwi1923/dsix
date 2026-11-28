@@ -67,8 +67,12 @@ const BSDGAMES = {
 	file: 'vendor/src/bsdgames_2.17.orig.tar.gz',
 	sha256: '066f924aef6c1c5ea946f588e36f303021f5dfc093944738f025d8edbc6fff60',
 	top: 'bsd-games-2.17',
-	patch: 'vendor/games/bsdgames-gomoku-getline.patch',
-	marker: 'gomoku_getline',
+	patches: [
+		// gomoku's own getline() collides with POSIX getline()
+		{ file: 'vendor/games/bsdgames-gomoku-getline.patch', marker: 'gomoku_getline' },
+		// tetris used setjmp/longjmp for its SIGTSTP dance; wasm has none
+		{ file: 'vendor/games/bsdgames-tetris-no-setjmp.patch', marker: 'wasm has no setjmp' },
+	],
 };
 
 function fetchBsdgames() {
@@ -88,7 +92,7 @@ function fetchBsdgames() {
 	execFileSync('tar', ['xzf', src, '-C', tmp], { stdio: 'inherit' });
 	fs.renameSync(path.join(tmp, BSDGAMES.top), dst);
 	fs.rmSync(tmp, { recursive: true, force: true });
-	applyPatch(dst, BSDGAMES.patch, BSDGAMES.marker);
+	for (const p of BSDGAMES.patches) applyPatch(dst, p.file, p.marker);
 	log(BSDGAMES.name + ' ready');
 }
 

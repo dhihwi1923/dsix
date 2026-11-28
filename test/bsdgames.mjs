@@ -119,6 +119,31 @@ const promptBeforeGomoku = await promptCount();
 await page.keyboard.press('Control+c');
 check(await settle(25000, promptBeforeGomoku), '^C 退出 gomoku');
 
+// ---- tetris -----------------------------------------------------------
+// The board is drawn with background colours, so the score is the
+// observable (a drop scores points), not the screen text.
+const tetrisScore = async () => {
+	const m = /Score:\s*(\d+)/.exec(await screen());
+	return m ? +m[1] : null;
+};
+await page.keyboard.type('tetris -l 1', { delay: 2 });
+await page.keyboard.press('Enter');
+check(await wait(/Score:/, 15000), 'tetris 画出记分栏');
+const tt0 = await tetrisScore();
+await page.keyboard.press('Space');           // drop
+await page.waitForTimeout(1200);
+const tt1 = await tetrisScore();
+check(tt0 !== null && tt1 !== null && tt1 > tt0,
+	'空格直落加分（' + tt0 + ' → ' + tt1 + '）');
+await page.screenshot({ path: 'test/bsdgames-tetris.png' });
+const promptBeforeTetris = await promptCount();
+await page.keyboard.press('q');               // quit -> writes the score file
+await page.waitForTimeout(1500);
+await page.keyboard.press('Enter');           // "Hit RETURN to see high scores"
+check(await settle(25000, promptBeforeTetris), 'q 之后退出回到 shell');
+check((await ttyState()).icanon, 'tetris 退出后终端回到 cooked');
+check(await fileExists('/var/games/tetris.scores'), '高分表写进了 /var/games/tetris.scores');
+
 // ---- no leftovers -----------------------------------------------------
 const last = await ttyState();
 check(last.icanon && last.echo, '所有 bsd-games 结束后终端状态正常 (' + JSON.stringify(last) + ')');

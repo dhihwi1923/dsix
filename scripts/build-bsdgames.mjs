@@ -57,6 +57,13 @@ const GAMES = [
 			'#define _PATH_LOGFILE "/var/games/snake.scores"\n',
 	},
 	{
+		name: 'tetris',
+		files: ['tetris/tetris.c', 'tetris/input.c', 'tetris/scores.c',
+			'tetris/screen.c', 'tetris/shapes.c'],
+		pathnames: '#define _PATH_SCOREFILE "/var/games/tetris.scores"\n',
+		defines: [...COMMON.defines, '-DOXTABS=0', '-DINFTIM=(-1)'],
+	},
+	{
 		name: 'gomoku',
 		files: ['gomoku/bdinit.c', 'gomoku/bdisp.c', 'gomoku/main.c',
 			'gomoku/makemove.c', 'gomoku/pickmove.c', 'gomoku/stoc.c'],

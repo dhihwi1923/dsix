@@ -32,7 +32,7 @@ const suites = [
   ['vkbd',        '虚拟键盘与中文输入框：按键注入/换行/持久化'],
   ['nano',        'GNU nano：curses 渲染/编辑/保存/搜索/中文'],
   ['games',       '娱乐程序：ttytris / tt / 2048 / cmatrix（默认不装，装了才跑）'],
-  ['bsdgames',    'bsd-games：primes/caesar/morse/pom/rain/snake/gomoku'],
+  ['bsdgames',    'bsd-games：primes/caesar/morse/pom/rain/snake/gomoku/tetris'],
   ['toy',         '上传产物：/toy/<slug>/ 下无 COOP/COEP 也能跑'],
 ];
 
