@@ -120,11 +120,6 @@
 	}
 	function stagePath(ptr) { return stagePathAt(ptr, DATA); }
 
-	// ---------------------------------------------------- path resolution
-	// wasi-libc resolves every path against the preopen ("/"), so a
-	// relative name arrives here with no idea which directory the user
-	// was in.  Try it against the kernel's cwd first and fall back to
-	// root-relative, which is what a stripped "/etc/passwd" looks like.
 	var cwdCache = null;
 	function kernelCwd() {
 		if (cwdCache !== null) return cwdCache;
@@ -141,34 +136,82 @@
 		return cwdCache;
 	}
 
+	// ---------------------------------------------------- path resolution
+	// wasi-libc strips the leading "/" and hands us a path relative to the
+	// preopen, which is "/": the program's "/etc/passwd" arrives as
+	// "etc/passwd", and its "note.txt" arrives as "note.txt".  Both look
+	// the same, so one of them has to be guessed.
+	//
+	// The guess: try the path under the kernel's cwd first (that is what a
+	// relative name means), and only fall back to the root when the
+	// directory the cwd-relative path lives in does not exist.  That keeps
+	// "/etc/passwd" working from anywhere while making `nano note.txt` in
+	// ~ create ~/note.txt instead of silently opening /note.txt.
 	function stageResolved(ptr, off1, off2) {
 		if (typeof off1 !== 'number') off1 = DATA;
 		if (typeof off2 !== 'number') off2 = DATA + 2048;
 		var n = 0;
 		while (heap8[ptr + n] !== 0 && n < 1024) n++;
 		var raw = String.fromCharCode.apply(null, heap8.subarray(ptr, ptr + n));
-		if (raw.charAt(0) === '/')
-			return { first: stagePathAt(ptr, off1), second: -1 };
+
+		var root = (raw.charAt(0) === '/') ? raw : '/' + raw;
+		if (root.length > 1000) root = root.slice(0, 1000);
+		for (var i = 0; i < root.length; i++) s8[off2 + i] = root.charCodeAt(i);
+		s8[off2 + root.length] = 0;
+
 		var cwd = kernelCwd();
-		var first = (cwd === '/' ? '/' : cwd + '/') + raw;
-		if (first.length > 1000) first = first.slice(0, 1000);
-		for (var i = 0; i < first.length; i++) s8[off1 + i] = first.charCodeAt(i);
-		s8[off1 + first.length] = 0;
-		// Fallback is ROOT-relative, not relative to the cwd again:
-		// wasi-libc strips the leading "/" before handing us a path
-		// ("/tmp/x" arrives as "tmp/x"), so retrying the raw text would
-		// just resolve against the same cwd and fail twice.
-		s8[off2] = 0x2f;
-		s8.set(heap8.subarray(ptr, ptr + n), off2 + 1);
-		s8[off2 + n + 1] = 0;
-		return { first: off1, second: off2 };
+		if (raw.charAt(0) === '/' || cwd === '/') {
+			for (var j = 0; j < root.length; j++) s8[off1 + j] = root.charCodeAt(j);
+			s8[off1 + root.length] = 0;
+			return { first: off1, second: -1, firstPath: root, raw: raw };
+		}
+		var under = cwd + '/' + raw;
+		if (under.length > 1000) under = under.slice(0, 1000);
+		for (var k = 0; k < under.length; k++) s8[off1 + k] = under.charCodeAt(k);
+		s8[off1 + under.length] = 0;
+		return { first: off1, second: off2, firstPath: under, raw: raw };
 	}
 
 	var ENOENT = -2;
+
+	/** Does the directory containing `path` exist? */
+	function parentExists(path) {
+		var i = path.lastIndexOf('/');
+		var dir = (i <= 0) ? '/' : path.slice(0, i);
+		for (var j = 0; j < dir.length; j++) s8[DATA + 300 + j] = dir.charCodeAt(j);
+		s8[DATA + 300 + dir.length] = 0;
+		return syscallSync(195, DATA + 300, DATA + 360, 0, 0, 0, 0) === 0;
+	}
+
+	/** Is "/"+name a directory?  Used only for one-component names. */
+	function rootEntryIsDir(name) {
+		for (var j = 0; j < name.length; j++) s8[DATA + 300 + j + 1] = name.charCodeAt(j);
+		s8[DATA + 300] = 0x2f;
+		s8[DATA + 300 + name.length + 1] = 0;
+		var ret = syscallSync(195, DATA + 300, DATA + 360, 0, 0, 0, 0);
+		if (ret !== 0) return false;
+		var mode = s8[DATA + 360 + 24] | (s8[DATA + 360 + 25] << 8) |
+			(s8[DATA + 360 + 26] << 16) | (s8[DATA + 360 + 27] << 24);
+		return (mode & 0o170000) === 0o040000;
+	}
+
 	function tryPath(ptr, fn) {
 		var p = stageResolved(ptr);
 		var ret = fn(p.first);
-		if (ret === ENOENT && p.second >= 0)
+		if (ret !== ENOENT || p.second < 0)
+			return ret;
+
+		// Decide whether this was really an absolute path with the
+		// leading "/" stripped off.  Two cases:
+		//   * deeper paths: the cwd-relative parent is simply not there
+		//     (/etc/passwd from ~ -> ~/etc does not exist)
+		//   * one-component paths: the name is also a directory at the
+		//     root (/tmp) -- but a root-level *file* of the same name is
+		//     NOT used, so `nano note.txt` creates note.txt in the cwd
+		//     instead of opening the unrelated /note.txt
+		var isDeep = p.raw.indexOf('/') >= 0;
+		var fallback = isDeep ? !parentExists(p.firstPath) : rootEntryIsDir(p.raw);
+		if (fallback)
 			ret = fn(p.second);
 		return ret;
 	}

@@ -80,6 +80,29 @@ check((await ttyState()).icanon && (await ttyState()).echo, '退出后终端回�
 await run('cat /tmp/nano1.txt');
 check(await wait(/hello from nano/), '文件内容真的写进去了');
 
+// ---- a new file is created in the cwd, not at the root ----------------
+// wasi-libc strips the leading "/", so "/note.txt" and "note.txt" arrive
+// at the host as the same string.  A root-level file must not be picked
+// up when the user asked for a name that does not exist here.
+await page.evaluate(() => new Promise((res) =>
+  window.kernel.fs.writeFile('/shadowed.txt', 'ROOT\n', () => res())));
+await page.keyboard.type('nano shadowed.txt', { delay: 2 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(2500);
+check(await wait(/\[ New File \]/, 5000), '根目录的同名文件不会被当成工作目录里的文件');
+await page.keyboard.type('mine', { delay: 10 });
+await page.keyboard.press('Control+o');
+await page.waitForTimeout(400);
+await page.keyboard.press('Enter');
+await page.waitForTimeout(800);
+await page.keyboard.press('Control+x');
+await settle();
+await run('cat shadowed.txt');
+check(await wait(/mine/), '保存进了当前目录');
+check(await page.evaluate(() => new Promise((r) =>
+  window.kernel.fs.readFile('/shadowed.txt', 'utf8', (e, d) => r(e ? 'ERR' : d)))) === 'ROOT\n',
+  '根目录那个文件没被改动');
+
 // ---- arrows, End, cut and paste --------------------------------------
 await page.keyboard.type('nano /tmp/nano2.txt', { delay: 2 });
 await page.keyboard.press('Enter');
