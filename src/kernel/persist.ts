@@ -141,7 +141,16 @@ function fromBase64(s: string): Uint8Array {
 
 export function saveLocal(entries: PersistEntry[]): boolean {
 	try {
+		// Measure before encoding.  Once a package is installed the tree
+		// holds megabytes, and base64-ing all of it only to drop the result
+		// costs seconds *per flush* -- which delays the IndexedDB write that
+		// actually matters and makes a quick reload look like data loss.
 		let total = 0;
+		for (const e of entries)
+			total += e.dir ? e.path.length + 16
+				: e.path.length + ((e.data ? e.data.length : 0) * 4 / 3) + 32;
+		if (total > LOCAL_LIMIT)
+			return false;
 		const savedAt = Date.now();
 		const plain = entries.map((e) => {
 			if (e.dir) {

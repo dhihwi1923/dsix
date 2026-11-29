@@ -186,6 +186,8 @@ hello from a package
   依赖得自己写进 `depends`）
 - sha256 是纯 JS 实现，2 MB 的包大约要多花一秒
 - 包里不能有符号链接
+- 持久化有 ~400 ms 的防抖：装完立刻关标签页可能丢掉最后一笔写入（正常刷新没问题）
+- 文件超过 2 MB 后，同步的 localStorage 镜像存不下，只剩 IndexedDB 一份快照
 
 ## 测试
 
