@@ -156,9 +156,20 @@ await page.click('#ime-send');
 check(await wait(/\[中文\]/), '空着点「发送」就是回车（命令真的跑了）');
 await settle();
 
-// focus stays in the box: the phone keyboard must not fold after a send
+// after a send the keyboard goes back to the terminal on purpose: a
+// full-screen program (nano, tetris) that keeps receiving text meant for
+// the tty looked dead otherwise (commit 666c648).  The box is still one
+// tap away.
+check(await page.evaluate(() => {
+  const a = document.activeElement;
+  return !!a && a.classList.contains('xterm-helper-textarea');
+}), '发送后焦点交还给终端（全屏程序还能收到键盘）');
+await page.keyboard.type('echo focus-back', { delay: 5 });
+await page.keyboard.press('Enter');
+check(await wait(/focus-back/), '发送后直接敲键盘进的是 shell');
+await page.click('#ime-input');
 check(await page.evaluate(() => document.activeElement === document.getElementById('ime-input')),
-      '发送后焦点仍在输入框');
+      '再点输入框还能继续用');
 
 // a pasted multi-line snippet runs line by line
 await page.fill('#ime-input', 'echo 一\necho 二');
