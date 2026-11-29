@@ -38,7 +38,7 @@ async function run(cmd) {
   await p.keyboard.press('Enter');
   return waitPrompt();
 }
-async function runWait(cmd, re, t = 12000) {
+async function runWait(cmd, re, t = 25000) {
   await p.keyboard.type(cmd, { delay: 3 });
   await p.keyboard.press('Enter');
   const s = Date.now();

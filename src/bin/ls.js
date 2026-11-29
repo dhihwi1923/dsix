@@ -35,6 +35,18 @@ if (!paths.length) paths = ['.'];
 
 var code = 0;
 
+// errno -> text (the kernel returns plain negative errnos or ApiErrors)
+function errtext(e) {
+	var n = (typeof e === 'number') ? Math.abs(e) : (e && e.errno ? Math.abs(e.errno) : 0);
+	switch (n) {
+	case 2: return 'No such file or directory';
+	case 13: return 'Permission denied';
+	case 20: return 'Not a directory';
+	case 40: return 'Too many levels of symbolic links';
+	default: return 'cannot access';
+	}
+}
+
 function isCharDev(st) {
 	// the kernel reports character devices with S_IFCHR set
 	return st && ((st.mode || 0) & 0o170000) === 0o020000;
@@ -61,7 +73,29 @@ function sizeString(n) {
 
 function pad(s, n) { s = String(s); while (s.length < n) s = ' ' + s; return s; }
 
-function emit(name, st) {
+// uid -> name, from /etc/passwd.  Without it the long format would have to
+// print raw numbers, which is what it did before the kernel kept owners.
+var users = null;
+function loadUsers(cb) {
+	if (users) return cb();
+	fs.readFile('/etc/passwd', 'utf-8', function (err, text) {
+		users = {};
+		if (!err && text) {
+			String(text).split('\n').forEach(function (line) {
+				var f = line.split(':');
+				if (f.length > 3 && f[0]) users[f[2]] = f[0];
+			});
+		}
+		cb();
+	});
+}
+
+function nameOf(uid) {
+	var n = users ? users[String(uid)] : null;
+	return n || String(uid === undefined ? 0 : uid);
+}
+
+function emit(name, st, link) {
 	if (!long) {
 		process.stdout.write(name + '\n');
 		return;
@@ -81,7 +115,9 @@ function emit(name, st) {
 	}
 	process.stdout.write(
 		modeString(st || {}) + ' ' + pad(st && st.nlink ? st.nlink : 1, 2) + ' ' +
-		'browsix browsix ' + sizeCol + ' ' + when + ' ' + name + '\n');
+		pad(nameOf(st && st.uid), 8) + ' ' + pad(nameOf(st && st.gid), 8) + ' ' +
+		sizeCol + ' ' + when + ' ' + name +
+		(link !== null && link !== undefined ? ' -> ' + link : '') + '\n');
 }
 
 // Walk the path list in order; each step calls the next.
@@ -96,19 +132,25 @@ function walk(idx) {
 	var p = paths[idx];
 	var multi = paths.length > 1;
 
-	fs.stat(p, function (err, st) {
+	var onStat = function (err, st) {
 		if (err) {
-			process.stderr.write('ls: ' + p + ': No such file or directory\n');
+			process.stderr.write('ls: ' + p + ': ' + errtext(err) + '\n');
 			code = 1;
 			return walk(idx + 1);
 		}
 		if (!st.isDirectory() || dirSelf) {
+			if (long && st.isSymbolicLink && st.isSymbolicLink()) {
+				return fs.readlink(p, function (e5, target) {
+					emit(p, st, e5 ? '' : target);
+					walk(idx + 1);
+				});
+			}
 			emit(p, st);
 			return walk(idx + 1);
 		}
 		fs.readdir(p, function (e2, names) {
 			if (e2) {
-				process.stderr.write('ls: ' + p + ': cannot open directory\n');
+				process.stderr.write('ls: ' + p + ': ' + errtext(e2) + '\n');
 				code = 1;
 				return walk(idx + 1);
 			}
@@ -124,7 +166,7 @@ function walk(idx) {
 			var i = 0;
 			(function nextEntry() {
 				if (i >= names.length) {
-					rows.forEach(function (r) { emit(r.name, r.st); });
+					rows.forEach(function (r) { emit(r.name, r.st, r.link); });
 					if (multi && idx + 1 < paths.length) process.stdout.write('\n');
 					return walk(idx + 1);
 				}
@@ -138,13 +180,38 @@ function walk(idx) {
 					});
 				}
 				var full = (p === '/' ? '' : p) + '/' + n;
+				// the long format shows a link as a link (and where it
+				// points), which needs lstat: stat() would hide it
+				if (long) {
+					return fs.lstat(full, function (e3, s3) {
+						if (e3 || !s3) {
+							rows.push({ name: n, st: null });
+							return nextEntry();
+						}
+						if (s3.isSymbolicLink && s3.isSymbolicLink()) {
+							return fs.readlink(full, function (e5, target) {
+								rows.push({ name: n, st: s3, link: e5 ? '' : target });
+								nextEntry();
+							});
+						}
+						rows.push({ name: n, st: s3 });
+						nextEntry();
+					});
+				}
 				fs.stat(full, function (e3, s3) {
 					rows.push({ name: n, st: e3 ? null : s3 });
 					nextEntry();
 				});
 			})();
 		});
-	});
+	};
+
+	// the long format wants the entry itself (a link stays a link), the
+	// short one only needs to know whether to descend
+	if (long)
+		fs.lstat(p, onStat);
+	else
+		fs.stat(p, onStat);
 }
 
-walk(0);
+loadUsers(function () { walk(0); });

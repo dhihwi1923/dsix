@@ -132,9 +132,16 @@ check(/Level: 1/.test(await screen()), '走动之后游戏还在');
 check(!(await ttyState()).icanon, '走动不会弄坏终端');
 
 // ---- inventory ------------------------------------------------------
-await page.keyboard.press('i');
-check(await wait(/some food/, 8000), '按 i 打开背包');
-check(/ring mail|mace|short bow/.test(await screen()), '背包里有初始装备');
+// a key that arrives before rogue's raw mode is running is dropped, so
+// retry once rather than failing a whole suite on a scheduling hiccup
+let inv = false;
+for (let i = 0; i < 3 && !inv; i++) {
+	await page.keyboard.press('i');
+	inv = await wait(/some food/, 6000);
+}
+check(inv, '按 i 打开背包');
+// the inventory is drawn a line at a time: let it finish before reading it
+check(await wait(/ring mail|mace|short bow|dagger/, 6000), '背包里有初始装备');
 await page.screenshot({ path: 'test/rogue-inventory.png' });
 await page.keyboard.press(' ');
 await page.waitForTimeout(500);

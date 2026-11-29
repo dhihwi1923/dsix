@@ -81,7 +81,8 @@ MicroPython 之后又补了三个 WASI 导入和三个 DSIX 扩展：
 | `socket` / 网络 | 没有同步 socket 通道 |
 | `mmap` | 没有 |
 | ~~`opendir` / `readdir`~~ | 已实现 `fd_readdir`（2026 年补的） |
-| `symlink` / `chmod` / `chown` / `truncate` | 内核没实现 |
+| `symlink` / `readlink` / `lstat` | 有，走内核的元数据表（见 [PERMISSIONS.md](PERMISSIONS.md)） |
+| `chmod` / `chown` | 内核有系统调用，但 WASI 没有对应导入：只有 JS 用户态（`dsixpm`/`chmod`）能用 |
 | `signal` / `sigaction` | 基本无效 |
 | `select` / `poll` | `poll_oneoff` 是空壳（不睡眠） |
 

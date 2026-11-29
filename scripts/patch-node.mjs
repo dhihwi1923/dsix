@@ -290,6 +290,163 @@ replaceOnce(
             })(cwd);`,
   'cwd decoding');
 
+// 7. chmod/chown/symlink/link/readlink bindings.  node's fs module has
+//    them all, but browsix's binding layer never grew the functions they
+//    call, so `fs.chmod()` died with "binding.chmod is not a function".
+//    The kernel side exists (see src/kernel/fsmeta.ts); this is the
+//    plumbing.  The sync variants are not supported in a worker at all
+//    (there is no synchronous channel for JS programs), and say so.
+replaceOnce(
+  `function readdir(path, req) {
+    syscall_1.syscall.readdir(path, req.complete.bind(req));
+}
+exports.readdir = readdir;`,
+  `function readdir(path, req) {
+    syscall_1.syscall.readdir(path, req.complete.bind(req));
+}
+exports.readdir = readdir;
+function needReq(name, req) {
+    if (!req) throw new Error(name + 'Sync is not available in the browser runtime');
+    return req;
+}
+function chmod(path, mode, req) {
+    syscall_1.syscall.chmod(path, mode, needReq('chmod', req).complete.bind(req));
+}
+exports.chmod = chmod;
+function fchmod(fd, mode, req) {
+    syscall_1.syscall.fchmod(fd, mode, needReq('fchmod', req).complete.bind(req));
+}
+exports.fchmod = fchmod;
+function chown(path, uid, gid, req) {
+    syscall_1.syscall.chown(path, uid, gid, needReq('chown', req).complete.bind(req));
+}
+exports.chown = chown;
+function fchown(fd, uid, gid, req) {
+    syscall_1.syscall.fchown(fd, uid, gid, needReq('fchown', req).complete.bind(req));
+}
+exports.fchown = fchown;
+function symlink(dest, path, type, req) {
+    if (req === undefined && typeof type === 'object') { req = type; type = null; }
+    syscall_1.syscall.symlink(dest, path, needReq('symlink', req).complete.bind(req));
+}
+exports.symlink = symlink;
+function rename(oldPath, newPath, req) {
+    syscall_1.syscall.rename(oldPath, newPath, needReq('rename', req).complete.bind(req));
+}
+exports.rename = rename;
+function link(srcpath, dstpath, req) {
+    syscall_1.syscall.link(srcpath, dstpath, needReq('link', req).complete.bind(req));
+}
+exports.link = link;
+function readlink(path, req) {
+    syscall_1.syscall.readlink(path, function (err, buf) {
+        if (err) { req.complete(err); return; }
+        var s = '';
+        for (var i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+        req.complete(null, s);
+    });
+}
+exports.readlink = function (path, req) {
+    needReq('readlink', req);
+    return readlink(path, req);
+};`,
+  'fs property bindings');
+
+replaceOnce(
+  `    USyscalls.prototype.readdir = function (path, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'readdir', path);
+    };`,
+  `    USyscalls.prototype.readdir = function (path, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'readdir', path);
+    };
+    USyscalls.prototype.chmod = function (path, mode, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'chmod', path, mode);
+    };
+    USyscalls.prototype.fchmod = function (fd, mode, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'fchmod', fd, mode);
+    };
+    USyscalls.prototype.chown = function (path, uid, gid, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'chown', path, uid, gid);
+    };
+    USyscalls.prototype.fchown = function (fd, uid, gid, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'fchown', fd, uid, gid);
+    };
+    USyscalls.prototype.symlink = function (target, path, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'symlink', target, path);
+    };
+    USyscalls.prototype.link = function (oldpath, newpath, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'link', oldpath, newpath);
+    };
+    USyscalls.prototype.rename = function (oldPath, newPath, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'rename', oldPath, newPath);
+    };`,
+  'usyscalls property methods');
+
+// 8. mkdir(2) lost its mode: the user-side call posted only the path, so
+//    the kernel always saw `undefined` and created 0755 directories (and,
+//    with a broken umask, unusable ones).
+replaceOnce(
+  `    USyscalls.prototype.mkdir = function (path, mode, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'mkdir', path);
+    };`,
+  `    USyscalls.prototype.mkdir = function (path, mode, cb) {
+        var msgId = this.nextMsgId();
+        this.outstanding[msgId] = cb;
+        this.post(msgId, 'mkdir', path, mode);
+    };`,
+  'mkdir mode');
+
+// 9. stat()'s error carried no errno.  statFinished() turned every
+//    negative return into `new Error('FS error')` and only labelled
+//    ENOENT, so a program that stats a path it may not read (EACCES, the
+//    common case now that modes are enforced) printed "I/O error".
+replaceOnce(
+  `    if (err) {
+        if (typeof err === 'number') {
+            var nerr = err;
+            err = new Error('FS error');
+            if (nerr === -constants.ENOENT) {
+                err.code = 'ENOENT';
+            }
+        }
+        req.complete(err, null);
+        return;
+    }`,
+  `    if (err) {
+        if (typeof err === 'number') {
+            var nerr = err;
+            err = new Error('FS error');
+            err.errno = nerr;
+            var __CODES = {2:'ENOENT',9:'EBADF',13:'EACCES',17:'EEXIST',20:'ENOTDIR',
+                21:'EISDIR',22:'EINVAL',28:'ENOSPC',32:'EPIPE',40:'ELOOP'};
+            var __code = __CODES[-nerr];
+            if (__code) err.code = __code;
+        }
+        req.complete(err, null);
+        return;
+    }`,
+  'stat errno');
+
 // A malformed patch must fail the build, not the browser.
 try {
   new Function(src);

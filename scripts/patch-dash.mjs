@@ -128,5 +128,20 @@ if (!src.includes('Atomics.notify')) {
   console.error('note: dash.js does not reference Atomics.notify');
 }
 
+// ---------------------------------------------------------------- umask
+// emscripten's SYSCALLS starts with umask 0777, which is not a mask anyone
+// would choose: dash's `umask` builtin printed 0777, and every mkdir it
+// issued was masked down to mode 0 -- a directory nobody could enter, not
+// even its owner.  The kernel is the authority for the real mask (022), and
+// dash must agree with it.
+const OLD_UMASK = 'umask:511';
+if (src.includes(OLD_UMASK)) {
+  src = src.replace(OLD_UMASK, 'umask:18');   // 18 === 0o22
+  patches++;
+} else {
+  console.error('ERROR: patch-dash: umask anchor not found');
+  process.exit(1);
+}
+
 fs.writeFileSync(outFile, src);
 console.log('patched ' + patches + ' site(s) → ' + outFile);

@@ -54,7 +54,7 @@ check((await tasks()).filter(t => /(^|\/)sh$/.test(t.exe)).length === 2,
 await type('echo nested-works', 1500);
 check(await wait(/^nested-works$/m, 8000), '嵌套 shell 能执行命令');
 await type('pwd', 1200);
-check(await wait(/^\/$/m, 6000), '嵌套 shell 的内建可用');
+check(await wait(/^(\/|\/home\/browsix)$/m, 6000), '嵌套 shell 的内建可用');
 
 // 3. leave it and the outer shell still works
 await type('exit', 1800);

@@ -99,21 +99,21 @@ check(await run('su -c "cat /proc/self/status" | head -8', /Uid:\s+0\s/m), 'root
 check(await run('su nosuchuser', /does not exist/m), 'su 不存在的用户会报错');
 check(await run('passwd root; echo "rc=$?"', /rc=1/m), '普通用户不能改 root 密码');
 await run('su -c "echo root: > /etc/shadow; echo browsix: >> /etc/shadow"');
-check(await run('cat /etc/shadow', /root:\s*$/m), '/etc/shadow 存在且格式正确');
+check(await run('cat /etc/shadow', /Permission denied/m), '/etc/shadow 是 0600 root，普通用户读不到');
+check(await run('su -c "cat /etc/shadow"', /root:\s*$/m), 'root 能读到 /etc/shadow');
 check(await run('id', /uid=1000/), 'id');
 check(await run('whoami', /^browsix$/m), 'whoami');
 // kill: a background sleep, then kill it through /proc/kill.
-// Type it directly: waiting for a prompt here races with the job
-// notification dash prints when the job finishes.
-await page.keyboard.type('sleep 30 &', { delay: 3 });
+// Ask the shell for the job's pid ($!) instead of guessing from the task
+// table: with a parallel suite the newest pid can belong to another
+// command that is already on its way out.
+await page.keyboard.type('sleep 30 & echo PID=$!', { delay: 3 });
 await page.keyboard.press('Enter');
 let bgpid = 0;
-for (let i = 0; i < 40 && !bgpid; i++) {
-  bgpid = await page.evaluate(() => {
-    const k = window.kernel;
-    const pids = Object.keys(k.tasks).map(Number).filter(p => p !== k.ttyShellPid);
-    return pids.sort((a, b) => b - a)[0] || 0;
-  });
+const pidRe = /PID=(\d+)/g;
+for (let i = 0; i < 60 && !bgpid; i++) {
+  const m = [...(await screen()).matchAll(pidRe)].pop();
+  if (m) bgpid = Number(m[1]);
   if (!bgpid) await page.waitForTimeout(150);
 }
 check(bgpid > 0, '后台 sleep 已启动（pid ' + bgpid + '）');

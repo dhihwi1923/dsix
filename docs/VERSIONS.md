@@ -39,6 +39,11 @@
   的 thunk，一进函数就 trap）。见 [ROGUE.md](ROGUE.md)
 - `dsixbackup`：把可写层（文件 + 已装的包）打成普通 ZIP，可经预览栏 ⭳ 下载到主机、
   拖回来恢复；恢复前逐个校验 sha256，校验不过一份都不写。见 [BACKUP.md](BACKUP.md)
+- **真权限位**：mode/属主存在 `/var/lib/dsix/fsmeta.json`（内核维护），`chmod`/`umask`/
+  执行位/`EACCES` 全部生效，镜像里只有 `/root`（0700）和 `/etc/shadow`（0600）属于 root。
+  `login`/`su`/`passwd` 是 setuid 程序。见 [PERMISSIONS.md](PERMISSIONS.md)
+- **软链接**：`ln -s`/`readlink`/`realpath`/`lstat`，逐段解析、悬空合法、循环报 ELOOP；
+  链接也随持久化和备份走。硬链接明确拒绝
 - 细节见 [PACKAGES.md](PACKAGES.md)
 
 还没有远程仓库：包从站点 `/pkg/` 下载后手动拖进来。`dist/pkg/index.json` 已经按未来

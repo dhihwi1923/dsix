@@ -201,6 +201,26 @@ check(await run('dsixpm list') && /no packages installed/.test(await screen()),
 	'卸载也会持久化（刷新后依然没有包）');
 check(!(await fileExists('/usr/local/bin/tetris')), '刷新后也没有残留的包文件');
 
+// ---- a package may ship a symbolic link ---------------------------------
+// `dsixpm build` writes type '2' entries, and install creates them with
+// symlink(2): the link must survive as a link, run, and verify by target.
+await run('mkdir -p /tmp/linksrc/bin');
+await run('cp /usr/bin/hello-w /tmp/linksrc/bin/greet');
+await run('ln -s greet /tmp/linksrc/bin/hi');
+await run(`echo '{"name":"linkdemo","version":"1.0.0","summary":"a link"}' > /tmp/linksrc/DSIX-PKG.json`);
+check(await run('cd /tmp/linksrc && dsixpm build .', 30000) && /built demo|built linkdemo/.test(await screen()),
+	'dsixpm build 打包一个含软链接的包');
+check(await run('dsixpm install /tmp/linksrc/linkdemo_1.0.0.dpk', 40000) &&
+	/installed linkdemo 1\.0\.0/.test(await screen()), '安装含软链接的包');
+check(await run('ls -l /usr/local/bin/hi') && /lrwxrwxrwx.*hi -> greet/.test(await screen()),
+	'包里的软链接装出来还是链接');
+check(await run('hi') && /hello, world/.test(await screen()), '通过包里的链接能执行');
+check(await run('ls -l /usr/local/bin/greet') && /-rwxr-xr-x/.test(await screen()),
+	'包文件的可执行位来自 manifest');
+check(await run('dsixpm verify linkdemo') && /all match/.test(await screen()), '链接按目标校验');
+check(await run('dsixpm remove linkdemo', 30000) && /removed linkdemo/.test(await screen()),
+	'卸掉链接包');
+
 check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors[0] : ''));
 console.log(fails ? '\n' + fails + ' FAILED' : '\nOK');
 await browser.close();

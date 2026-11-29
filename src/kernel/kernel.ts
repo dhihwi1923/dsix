@@ -15,6 +15,7 @@ import { SocketFile, isSocket } from './socket';
 import { DirFile, RegularFile, NullFile, RandomFile, resolve } from './file';
 import { ProcTtyFile, isProcTtyPath, writeProcStat } from './procfs';
 import { writeStat } from './vfs';
+import { FsMeta, accessAllowed, META_PATH, UMASK, DEFAULT_UID, DEFAULT_GID } from './fsmeta';
 import { ProcPsFile, ProcKillFile, isProcInfoPath } from './procinfo';
 import { procLookup, procRootNames, ProcFile, ProcDirFile, ProcEnv } from './proc';
 import { VirtualDirFile, isSyntheticDir, isDevicePath, deviceNumbers, makeRdev,
@@ -47,6 +48,13 @@ function flag(name: string, dflt: boolean): boolean {
 // dash was compiled with PROCINFO.pgid == 42; the terminal starts in
 // that group so its job-control bootstrap agrees with us.
 const BOOTSTRAP_PGRP = 42;
+
+// The system's setuid programs: they authenticate the user and are allowed
+// to take the identity named in BROWSIX_UID.  Nobody else can (see
+// Task.applyIdentity); without this list `BROWSIX_UID=0 sh` would be a
+// complete bypass of the permission bits.
+const SETUID_PROGRAMS = ['/bin/login', '/usr/bin/login', '/bin/su', '/usr/bin/su',
+	'/bin/passwd', '/usr/bin/passwd'];
 
 let DEBUG = flag('__DEBUG', false);
 let STRACE = flag('__STRACE', false);
@@ -253,6 +261,13 @@ function flagsToString(flag: any): string {
 	throw new Error('Unknown file open flag: ' + flag);
 }
 
+/** Syscall arguments arrive as strings (JS userland) or bytes (wasm). */
+function pathString(p: any): string {
+	if (p instanceof Uint8Array)
+		return utf8Slice(p, 0, p.length);
+	return String(p);
+}
+
 
 export enum AF {
 	UNSPEC = 0,
@@ -452,6 +467,16 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 		64: (fd: number, op: number): void => { // getppid
 			sysret(sys.getppid(task));
 		},
+		60: (mask: number): void => { // umask
+			// dash asks for this at startup (umask(0) returns the old
+			// value); without it the shell assumed 0777 and every
+			// mkdir it issued created a directory nobody could enter
+			let t: any = task;
+			let old = (typeof t.umask === 'number') ? t.umask : UMASK;
+			if (mask >= 0 && mask <= 0o777)
+				t.umask = mask & 0o777;
+			sysret(old);
+		},
 		89: (pathp: number, bufp: number, bufsize: number): void => { // readlink
 			sys.readlink(task, stringAt(pathp), (err: number, buf?: Uint8Array) => {
 				if (err)
@@ -461,6 +486,24 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 					task.heapu8.subarray(bufp, bufp + n).set((<Uint8Array>buf).subarray(0, n));
 				sysret(n);
 			});
+		},
+		86: (oldp: number, newp: number): void => { // link
+			sys.link(task, stringAt(oldp), stringAt(newp), sysret);
+		},
+		88: (targetp: number, pathp: number): void => { // symlink
+			sys.symlink(task, stringAt(targetp), stringAt(pathp), sysret);
+		},
+		90: (pathp: number, mode: number): void => { // chmod
+			sys.chmod(task, stringAt(pathp), mode, sysret);
+		},
+		91: (fd: number, mode: number): void => { // fchmod
+			sys.fchmod(task, fd, mode, sysret);
+		},
+		92: (pathp: number, uid: number, gid: number): void => { // chown
+			sys.chown(task, stringAt(pathp), uid, gid, sysret);
+		},
+		93: (fd: number, uid: number, gid: number): void => { // fchown
+			sys.fchown(task, fd, uid, gid, sysret);
 		},
 		114: (pid: number, wstatus: number, options: number, rusage: number) => { // wait4
 			sys.wait4(task, pid, options, (pid: number, wstatus?: number, rusage: any = null) => {
@@ -648,7 +691,7 @@ function syncSyscalls(sys: Syscalls, task: Task, sysret: (ret: number) => void):
 	// marks these in dispatchSyscall(); blocking (wasm) programs never go
 	// through it, so without this a session whose only writes come from a
 	// C program would never be snapshotted.
-	const MUTATING = { 4: 1, 5: 1, 10: 1, 38: 1, 39: 1, 40: 1, 221: 1 };
+	const MUTATING = { 4: 1, 5: 1, 10: 1, 38: 1, 39: 1, 40: 1, 86: 1, 88: 1, 90: 1, 91: 1, 92: 1, 93: 1, 221: 1 };
 
 	return (n: number, args: number[]) => {
 		if (!(n in table)) {
@@ -1127,6 +1170,33 @@ class AsyncSyscalls {
 		this.sys.readlink(ctx.task, spath, ctx.complete.bind(ctx));
 	}
 
+	// chmod(2) and friends.  wasm programs reach them through the sync
+	// table; the JS userland (node's fs binding) reaches them here.
+
+	chmod(ctx: SyscallContext, path: any, mode: number): void {
+		this.sys.chmod(ctx.task, pathString(path), mode, ctx.complete.bind(ctx));
+	}
+
+	fchmod(ctx: SyscallContext, fd: number, mode: number): void {
+		this.sys.fchmod(ctx.task, fd, mode, ctx.complete.bind(ctx));
+	}
+
+	chown(ctx: SyscallContext, path: any, uid: number, gid: number): void {
+		this.sys.chown(ctx.task, pathString(path), uid, gid, ctx.complete.bind(ctx));
+	}
+
+	fchown(ctx: SyscallContext, fd: number, uid: number, gid: number): void {
+		this.sys.fchown(ctx.task, fd, uid, gid, ctx.complete.bind(ctx));
+	}
+
+	symlink(ctx: SyscallContext, target: any, path: any): void {
+		this.sys.symlink(ctx.task, pathString(target), pathString(path), ctx.complete.bind(ctx));
+	}
+
+	link(ctx: SyscallContext, oldpath: any, newpath: any): void {
+		this.sys.link(ctx.task, pathString(oldpath), pathString(newpath), ctx.complete.bind(ctx));
+	}
+
 	ioctl(ctx: SyscallContext, fd: number, request: number, argp: number, len: number, input?: Uint8Array): void {
 		if (STRACE) console.log('[k] ioctl enter fd=' + fd + ' req=' + request + ' pid=' + ctx.task.pid);
 		this.sys.ioctl(ctx.task, fd, request, argp, len, input, (err: number, data?: Uint8Array) => {
@@ -1145,6 +1215,76 @@ export class Syscalls {
 
 	constructor(kernel: Kernel) {
 		this.kernel = kernel;
+	}
+
+	// ---------------------------------------------------------- metadata
+	//
+	// Every path-taking syscall goes through canon(): it expands symbolic
+	// links and checks that the caller may traverse the directories on the
+	// way.  The modes and owners themselves come from kernel.fsmeta (see
+	// fsmeta.ts), which is the only place they are stored.
+
+	private meta(): FsMeta {
+		return this.kernel.fsmeta;
+	}
+
+	/** Resolve `path` for `task`, or return the errno that stops it. */
+	private canon(task: ITask, path: string, followLast: boolean): {path?: string, err?: number} {
+		const cwd = task ? task.cwd : '/';
+		const uid = task ? task.uid : DEFAULT_UID;
+		const gid = task ? task.gid : DEFAULT_GID;
+		const r = this.meta().resolvePath(cwd, path, followLast);
+		if (r.err)
+			return { err: r.err };
+		if (this.meta().deniedTraverse(r.path, uid, gid, 1))
+			return { err: -constants.EACCES };
+		return { path: r.path };
+	}
+
+	/** Permission bits + owner of a path that is known not to be a link. */
+	private permAt(path: string, isDir: boolean): {mode: number, uid: number, gid: number} {
+		const o = this.meta().owner(path);
+		return { mode: this.meta().modeOf(path, isDir), uid: o.uid, gid: o.gid };
+	}
+
+	/** Does `task` have `want` (R/W/X) on this path? */
+	private mayAt(task: ITask, path: string, isDir: boolean, want: number): boolean {
+		const p = this.permAt(path, isDir);
+		return accessAllowed(p.mode, p.uid, p.gid,
+			task ? task.uid : DEFAULT_UID, task ? task.gid : DEFAULT_GID, want);
+	}
+
+	/**
+	 * The permission check for creating or removing an entry: POSIX asks
+	 * for write and search permission on the *directory*, not the file.
+	 */
+	private mayDir(task: ITask, fullpath: string, want: number): number {
+		const parent = fullpath.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+		if (this.mayAt(task, parent, true, want))
+			return 0;
+		return -constants.EACCES;
+	}
+
+	/** Write a struct stat for `path` using the metadata table. */
+	private fillStat(buf: Uint8Array, path: string, stats: any): void {
+		const isDir = !!(stats && stats.isDirectory && stats.isDirectory());
+		const o = this.meta().owner(path);
+		writeStat(buf, {
+			mode: this.meta().modeOf(path, isDir),
+			size: (stats && stats.size) | 0,
+			uid: o.uid,
+			gid: o.gid,
+			nlink: isDir ? 2 : 1,
+			mtime: (stats && stats.mtime && stats.mtime.getTime) ? stats.mtime.getTime() : 0,
+		});
+	}
+
+	private errnoOf(err: any): number {
+		if (typeof err === 'number')
+			return err < 0 ? err : -err;
+		if (err && typeof err.errno === 'number')
+			return -err.errno;
+		return -1;
 	}
 
 	getcwd(task: ITask): string {
@@ -1497,7 +1637,17 @@ export class Syscalls {
 	}
 
 	readdir(task: ITask, path: string, cb: (err: any, files: string[]) => void): void {
-		let fullpath = resolve(task ? task.cwd : '/', path);
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		if (!isSyntheticDir(fullpath) && fullpath !== '/proc' &&
+			!procLookup(this.kernel.procEnv(), fullpath, task) && !isProcInfoPath(fullpath) &&
+			!isProcTtyPath(fullpath) && !this.mayAt(task, fullpath, true, constants.R_OK)) {
+			// listing needs read permission on the directory; search
+			// permission was already checked by canon()
+			return cb(-constants.EACCES);
+		}
 		if (fullpath === '/proc') {
 			cb(undefined, procRootNames(this.kernel.procEnv()));
 			return;
@@ -1525,8 +1675,20 @@ export class Syscalls {
 	}
 
 	rename(task: ITask, relOldName: string, relNewName: string, cb: (err: number) => void): void {
-		let oldName = resolve(task.cwd, relOldName);
-		let newName = resolve(task.cwd, relNewName);
+		let a = this.canon(task, relOldName, false);
+		if (a.err)
+			return cb(a.err);
+		let b = this.canon(task, relNewName, false);
+		if (b.err)
+			return cb(b.err);
+		let oldName = a.path;
+		let newName = b.path;
+		let denied = this.mayDir(task, oldName, 3 /* W|X */) ||
+			this.mayDir(task, newName, 3);
+		if (denied) {
+			cb(denied);
+			return;
+		}
 
 		this.kernel.fs.rename(oldName, newName, (err: any) => {
 			if (err && err.errno) {
@@ -1536,12 +1698,20 @@ export class Syscalls {
 				cb(-1);
 				return;
 			}
+			// the table is keyed by path, so a rename moves the entries
+			// of the file *and* of everything below it
+			this.meta().removeTree(newName);
+			this.meta().rename(oldName, newName);
+			this.kernel.flushFsMeta();
 			cb(0);
 		});
 	}
 
 	open(task: ITask, path: string, flags: string, mode: number, cb: (err: number, fd: number) => void): void {
-		let fullpath = resolve(task.cwd, path);
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err, -1);
+		let fullpath = r.path;
 		// FIXME: support CLOEXEC
 
 		let f: IFile;
@@ -1643,26 +1813,79 @@ export class Syscalls {
 			return;
 		}
 
-		this.kernel.fs.open(fullpath, flags, mode, (err: any, fd: any) => {
-			if (err && err.errno === EISDIR) {
-				// TODO: update BrowserFS to open() dirs
-				f = new DirFile(this.kernel, fullpath,
-					(p: string, cb: any) => this.readdir(task, p, cb));
-			} else if (!err) {
-				let rf = new RegularFile(this.kernel, fd);
-				rf.append = /a/.test(flags);
-				f = rf;
+		this.openFile(task, fullpath, flags, mode, cb);
+	}
+
+	/**
+	 * The part of open(2) that has to look at the mode bits: check access,
+	 * then let the backing store open (or create) the file.  Creating needs
+	 * write+search on the *directory*; an existing file needs whatever the
+	 * flags ask for on the file itself.
+	 */
+	private openFile(task: ITask, fullpath: string, flags: string, mode: number,
+	                 cb: (err: number, fd: number) => void): void {
+		let f: IFile;
+		const reading = /r/.test(flags) || /\+/.test(flags);
+		const writing = /[wa]/.test(flags) || /\+/.test(flags);
+		const creating = /[wa]/.test(flags);
+		const mask = (task && typeof (<any>task).umask === 'number') ? (<any>task).umask : UMASK;
+
+		this.kernel.fs.stat(fullpath, (serr: any, stats: any) => {
+			// a successful stat means the file exists; a failed one plus a
+			// creating flag means the open() below will bring it into
+			// existence, and *then* it gets the caller's identity
+			const fresh = !!serr;
+			if (!serr && stats) {
+				const isDir = !!(stats.isDirectory && stats.isDirectory());
+				let need = 0;
+				if (reading) need |= constants.R_OK;
+				if (writing) need |= constants.W_OK;
+				if (isDir) {
+					if (writing)
+						return cb(-constants.EISDIR, -1);
+					// listing a directory needs read and search
+					need |= 4 | 1;
+				}
+				if (!this.mayAt(task, fullpath, isDir, need))
+					return cb(-constants.EACCES, -1);
+			} else if (creating) {
+				let denied = this.mayDir(task, fullpath, 3 /* W|X */);
+				if (denied)
+					return cb(denied, -1);
 			} else {
-				if (typeof err === 'number')
-					cb(err, -1);
-				else if (err && err.errno)
-					cb(-err.errno, -1);
-				else
-					cb(-1, -1);
-				return;
+				return cb(this.errnoOf(serr) || -constants.ENOENT, -1);
 			}
-			let n = task.addFile(f);
-			cb(0, n);
+
+			const perm = ((mode === undefined ? 0o666 : mode) & 0o7777) & ~mask;
+			this.kernel.fs.open(fullpath, flags, perm, (err: any, fd: any) => {
+				if (err && err.errno === EISDIR) {
+					// TODO: update BrowserFS to open() dirs
+					f = new DirFile(this.kernel, fullpath,
+						(p: string, cb: any) => this.readdir(task, p, cb));
+				} else if (!err) {
+					let rf = new RegularFile(this.kernel, fd);
+					rf.append = /a/.test(flags);
+					rf.path = fullpath;
+					f = rf;
+					if (fresh && creating) {
+						// the file is new: it belongs to whoever created it
+						// and has the mode the caller asked for
+						this.meta().setOwner(fullpath, task.uid, task.gid);
+						this.meta().setMode(fullpath, perm, false);
+						this.kernel.flushFsMeta();
+					}
+				} else {
+					if (typeof err === 'number')
+						cb(err, -1);
+					else if (err && err.errno)
+						cb(-err.errno, -1);
+					else
+						cb(-1, -1);
+					return;
+				}
+				let n = task.addFile(f);
+				cb(0, n);
+			});
 		});
 	}
 
@@ -1706,12 +1929,31 @@ export class Syscalls {
 	}
 
 	unlink(task: ITask, path: string, cb: (err: any) => void): void {
-		let fullpath = resolve(task.cwd, path);
-		this.kernel.fs.unlink(fullpath, cb);
+		let r = this.canon(task, path, false);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		if (fullpath === '/')
+			return cb(-constants.EBUSY);
+		let denied = this.mayDir(task, fullpath, 3 /* W|X */);
+		if (denied)
+			return cb(denied);
+		this.kernel.fs.unlink(fullpath, (err: any) => {
+			if (!err) {
+				this.meta().remove(fullpath);
+				this.kernel.flushFsMeta();
+			}
+			cb(err);
+		});
 	}
 
 	utimes(task: ITask, path: string, atimets: number, mtimets: number, cb: (err: any) => void): void {
-		let fullpath = resolve(task.cwd, path);
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		if (!this.mayAt(task, fullpath, false, constants.W_OK))
+			return cb(-constants.EACCES);
 		let atime = new Date(atimets*1000);
 		let mtime = new Date(mtimets*1000);
 		this.kernel.fs.utimes(fullpath, atime, mtime, cb);
@@ -1734,13 +1976,45 @@ export class Syscalls {
 	}
 
 	rmdir(task: ITask, path: string, cb: (err: any) => void): void {
-		let fullpath = resolve(task.cwd, path);
-		this.kernel.fs.rmdir(fullpath, cb);
+		let r = this.canon(task, path, false);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		if (this.meta().isLink(fullpath))
+			return cb(-constants.ENOTDIR);
+		let denied = this.mayDir(task, fullpath, 3 /* W|X */);
+		if (denied)
+			return cb(denied);
+		this.kernel.fs.rmdir(fullpath, (err: any) => {
+			if (!err) {
+				this.meta().removeTree(fullpath);
+				this.kernel.flushFsMeta();
+			}
+			cb(err);
+		});
 	}
 
 	mkdir(task: ITask, path: string, mode: number, cb: (err: any) => void): void {
-		let fullpath = resolve(task.cwd, path);
-		this.kernel.fs.mkdir(fullpath, mode, cb);
+		let r = this.canon(task, path, false);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		let denied = this.mayDir(task, fullpath, 3 /* W|X */);
+		if (denied)
+			return cb(denied);
+		// the JS userland used to drop the mode argument (see
+		// scripts/patch-node.mjs); a missing one means 0777 like mkdir(2)
+		let perm = ((mode === undefined ? 0o777 : mode) & 0o7777) &
+			~((task && typeof (<any>task).umask === 'number') ? (<any>task).umask : UMASK);
+		this.kernel.fs.mkdir(fullpath, perm, (err: any) => {
+			if (err)
+				return cb(err);
+			// a directory created with the default mode needs no entry
+			this.meta().setMode(fullpath, perm, true);
+			this.meta().setOwner(fullpath, task.uid, task.gid);
+			this.kernel.flushFsMeta();
+			cb(0);
+		});
 	}
 
 	close(task: ITask, fd: number, cb: (err: number) => void): void {
@@ -1757,8 +2031,16 @@ export class Syscalls {
 	}
 
 	access(task: ITask, path: string, flags: number, cb: (err: number) => void): void {
-		let fullpath = resolve(task.cwd, path);
-		// TODO: the difference between access and stat
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		// kernel-owned nodes (/dev/zero, /proc/tty/size...) are always
+		// there and always readable/writable
+		if (isSyntheticDir(fullpath) || isDevicePath(fullpath) ||
+			isProcTtyPath(fullpath) || isProcInfoPath(fullpath) || fullpath === '/proc') {
+			return cb((flags & X_OK) ? -constants.EACCES : 0);
+		}
 		this.kernel.fs.stat(fullpath, (err: any, stats: any) => {
 			if (err) {
 				cb(-ENOENT);
@@ -1770,17 +2052,12 @@ export class Syscalls {
 				return;
 			}
 
-			let result = 0;
-			if ((flags & R_OK) && !(stats.mode & S_IRUSR)) {
-				result = -EACCES;
-			}
-			if ((flags & W_OK) && !(stats.mode & S_IWUSR)) {
-				result = -EACCES;
-			}
-			if ((flags & X_OK) && !(stats.mode & S_IXUSR)) {
-				result = -EACCES;
-			}
-			cb(result);
+			// the real check: owner/group/other bits, and root's
+			// execute-only restriction
+			const isDir = !!(stats.isDirectory && stats.isDirectory());
+			const p = this.permAt(fullpath, isDir);
+			cb(accessAllowed(p.mode, p.uid, p.gid, task.uid, task.gid, flags & 7)
+				? 0 : -constants.EACCES);
 		});
 	}
 
@@ -1815,20 +2092,11 @@ export class Syscalls {
 				return;
 			}
 
-			let view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-			marshal.Marshal(view, 0, stats, marshal.fs.StatDef);
-			cb(0);
-		});
-	}
-
-	lstat(task: ITask, path: string, buf: Uint8Array, cb: (err: number) => void): void {
-		let fullpath = resolve(task.cwd, path);
-		this.kernel.fs.lstat(fullpath, (err: any, stats: any) => {
-			if (err && err.errno) {
-				cb(-err.errno);
-				return;
-			} else if (err) {
-				cb(-1);
+			// a handle opened through the filesystem knows its path, and
+			// that is what the metadata table is keyed by
+			if (file instanceof RegularFile && (<any>file).path) {
+				this.fillStat(buf, (<any>file).path, stats);
+				cb(0);
 				return;
 			}
 
@@ -1838,8 +2106,42 @@ export class Syscalls {
 		});
 	}
 
+	lstat(task: ITask, path: string, buf: Uint8Array, cb: (err: number) => void): void {
+		let r = this.canon(task, path, false);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		// a symlink is answered from the metadata: the backing store only
+		// has the placeholder file
+		if (this.meta().isLink(fullpath)) {
+			let o = this.meta().owner(fullpath);
+			writeStat(buf, {
+				mode: constants.S_IFLNK | 0o777,
+				size: this.meta().targetOf(fullpath).length,
+				uid: o.uid,
+				gid: o.gid,
+			});
+			cb(0);
+			return;
+		}
+		this.kernel.fs.lstat(fullpath, (err: any, stats: any) => {
+			if (err) {
+				// nothing on disk: it may still be a kernel-owned node
+				// (/dev/null, /proc, a process's status file), which
+				// stat(2) knows about.  None of those can be a link.
+				return this.stat(task, fullpath, buf, cb);
+			}
+
+			this.fillStat(buf, fullpath, stats);
+			cb(0);
+		});
+	}
+
 	stat(task: ITask, path: string, buf: Uint8Array, cb: (err: number) => any): void {
-		let fullpath = resolve(task.cwd, path);
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
 		let pn = procLookup(this.kernel.procEnv(), fullpath, task);
 		if (pn) {
 			if (pn.names) {
@@ -1889,22 +2191,128 @@ export class Syscalls {
 				return;
 			}
 
-			let view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-			marshal.Marshal(view, 0, stats, marshal.fs.StatDef);
+			this.fillStat(buf, fullpath, stats);
 			cb(0);
 		});
 	}
 
 	readlink(task: ITask, path: string, cb: (err: number, buf?: Uint8Array) => any): void {
-		let fullpath = resolve(task.cwd, path);
-		this.kernel.fs.readlink(fullpath, (err: any, linkString: any) => {
-			if (err && err.errno)
-				cb(-err.errno);
-			else if (err)
-				cb(-1);
-			else
-				cb(0, utf8ToBytes(linkString));
+		let r = this.canon(task, path, false);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		// /proc/<pid>/cwd and /exe are symlinks the kernel synthesises:
+		// their target is the process's cwd / executable, not a stored path
+		let pn = procLookup(this.kernel.procEnv(), fullpath, task);
+		if (pn && pn.symlink)
+			return cb(0, utf8ToBytes(String(pn.content || '').replace(/\s+$/, '')));
+		let target = this.meta().targetOf(fullpath);
+		if (target === null) {
+			// Nothing in the backing store is a link: every link this
+			// system has was made through symlink(2) and lives in the
+			// metadata table.  EINVAL is what POSIX says for "not a
+			// symbolic link".
+			return cb(-constants.EINVAL);
+		}
+		cb(0, utf8ToBytes(target));
+	}
+
+	/**
+	 * chmod(2).  Follows symlinks (they always carry their own 0777), and
+	 * only the owner or root may change a mode -- the same rule a real
+	 * kernel applies.
+	 */
+	chmod(task: ITask, path: string, mode: number, cb: (err: number) => void): void {
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		if (isSyntheticDir(fullpath) || isDevicePath(fullpath) || fullpath === '/proc' ||
+			isProcTtyPath(fullpath) || isProcInfoPath(fullpath))
+			return cb(-constants.EPERM);
+		this.kernel.fs.stat(fullpath, (err: any, stats: any) => {
+			if (err)
+				return cb(this.errnoOf(err));
+			const isDir = !!(stats.isDirectory && stats.isDirectory());
+			const owner = this.meta().owner(fullpath);
+			if (task.uid !== 0 && task.uid !== owner.uid)
+				return cb(-constants.EPERM);
+			this.meta().setMode(fullpath, mode, isDir);
+			this.kernel.flushFsMeta();
+			cb(0);
 		});
+	}
+
+	fchmod(task: ITask, fd: number, mode: number, cb: (err: number) => void): void {
+		let file = task.files[fd];
+		if (!file)
+			return cb(-constants.EBADF);
+		if (!(file instanceof RegularFile) || !(<any>file).path)
+			return cb(-constants.EINVAL);
+		return this.chmod(task, (<any>file).path, mode, cb);
+	}
+
+	chown(task: ITask, path: string, uid: number, gid: number, cb: (err: number) => void): void {
+		let r = this.canon(task, path, true);
+		if (r.err)
+			return cb(r.err);
+		if (task.uid !== 0)
+			return cb(-constants.EPERM);
+		let fullpath = r.path;
+		this.kernel.fs.stat(fullpath, (err: any, stats: any) => {
+			if (err)
+				return cb(this.errnoOf(err));
+			const owner = this.meta().owner(fullpath);
+			this.meta().setOwner(fullpath,
+				(uid === undefined || uid < 0) ? owner.uid : uid,
+				(gid === undefined || gid < 0) ? owner.gid : gid);
+			this.kernel.flushFsMeta();
+			cb(0);
+		});
+	}
+
+	fchown(task: ITask, fd: number, uid: number, gid: number, cb: (err: number) => void): void {
+		let file = task.files[fd];
+		if (!file)
+			return cb(-constants.EBADF);
+		if (!(file instanceof RegularFile) || !(<any>file).path)
+			return cb(-constants.EINVAL);
+		return this.chown(task, (<any>file).path, uid, gid, cb);
+	}
+
+	/**
+	 * symlink(2).  The target is not resolved (it may dangle, that is a
+	 * valid link), but the new name's directory must be writable.  The
+	 * placeholder file the link lives on carries the target as its
+	 * contents so that a lost metadata table degrades to "a file that
+	 * says where it points" instead of nothing at all.
+	 */
+	symlink(task: ITask, target: string, newpath: string, cb: (err: number) => void): void {
+		if (!target || !target.length)
+			return cb(-constants.ENOENT);
+		let r = this.canon(task, newpath, false);
+		if (r.err)
+			return cb(r.err);
+		let fullpath = r.path;
+		let denied = this.mayDir(task, fullpath, 3 /* W|X */);
+		if (denied)
+			return cb(denied);
+		this.kernel.fs.stat(fullpath, (serr: any) => {
+			if (!serr)
+				return cb(-constants.EEXIST);
+			this.kernel.fs.writeFile(fullpath, target, (werr: any) => {
+				if (werr)
+					return cb(this.errnoOf(werr));
+				this.meta().createLink(fullpath, target, task.uid, task.gid);
+				this.kernel.flushFsMeta();
+				cb(0);
+			});
+		});
+	}
+
+	/** hard links need two directory entries for one inode: not here */
+	link(task: ITask, oldpath: string, newpath: string, cb: (err: number) => void): void {
+		cb(-constants.EPERM);
 	}
 
 	// TTY ioctls are answered by the device; everything else gets
@@ -2104,6 +2512,11 @@ export class Kernel implements IKernel {
 	// /proc needs a clock and the next pid
 	bootTime: number = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 	lastPid: number = 1;
+
+	// permission bits, owners and symbolic links (see fsmeta.ts).  The
+	// backing filesystems only store bytes, so this table is the
+	// authority for everything `ls -l` and access(2) care about.
+	fsmeta: FsMeta = new FsMeta();
 
 	// persistence of the writable layer (see persist.ts)
 	writableFs: any = null;
@@ -2311,6 +2724,52 @@ export class Kernel implements IKernel {
 			this.persistTimer = setInterval(() => this.flushPersist(), 400);
 	}
 
+	/**
+	 * Read the permission/link table out of the image.  Called once, before
+	 * the console starts, so that the very first `ls -l` is already right.
+	 */
+	loadFsMeta(cb: () => void): void {
+		this.fs.readFile(META_PATH, 'utf-8', (err: any, text: any) => {
+			if (err || text === undefined || text === null) {
+				// No table: either a brand new image (the build always
+				// writes one) or an old snapshot restored into a newer
+				// kernel.  Fall back to the only rule that keeps the
+				// system usable: programs in the bin directories are
+				// executable, everything else is not.
+				this.fsmeta.legacy = true;
+				this.klog.line('fs: no ' + META_PATH + ', using default modes');
+			} else {
+				this.fsmeta.legacy = false;
+				this.fsmeta.load(String(text));
+				this.klog.line('fs: ' + this.fsmeta.paths().length + ' metadata entries');
+			}
+			cb();
+		});
+	}
+
+	/** Write the table back when it changed.  Cheap when it did not. */
+	flushFsMeta(): void {
+		if (!this.fsmeta.dirty)
+			return;
+		this.fsmeta.dirty = false;
+		const text = this.fsmeta.toJSON();
+		// Synchronous when the backing store allows it: the snapshot that
+		// this call is usually part of walks the tree right afterwards, and
+		// an async write would land after the walk and be lost.
+		try {
+			this.fs.writeFileSync(META_PATH, text);
+			this.markPersistDirty();
+			return;
+		} catch (e) { /* fall through to the async path */ }
+		this.fs.writeFile(META_PATH, text, (err: any) => {
+			if (err) {
+				this.fsmeta.dirty = true;
+				return;
+			}
+			this.markPersistDirty();
+		});
+	}
+
 	markPersistDirty(): void {
 		this.persistDirty = true;
 	}
@@ -2364,6 +2823,9 @@ export class Kernel implements IKernel {
 
 	/** Snapshot the writable layer into IndexedDB (debounced). */
 	flushPersist(cb?: (err?: any) => void): void {
+		// the metadata table lives in the writable layer too, so it has to
+		// be written before the tree is walked
+		this.flushFsMeta();
 		if (!this.persistDirty || this.persistSaving) {
 			if (cb)
 				cb();
@@ -2396,7 +2858,10 @@ export class Kernel implements IKernel {
 				console.warn('[persist] restore failed:', err);
 			else if (n)
 				console.log('[persist] restored ' + n + ' entries');
-			done(err, n);
+			// the snapshot carries its own fsmeta.json, and it is newer than
+			// the image's copy: reload it now or every chmod/ln -s the last
+			// session made would be lost
+			this.loadFsMeta(() => done(err, n));
 		});
 	}
 
@@ -3548,6 +4013,9 @@ export class Task implements ITask {
 	uid: number = 1000;
 	gid: number = 1000;
 
+	// creation mask, per process: new files get mode & ~umask
+	umask: number = 0o022;
+
 	// POSIX process group.  Inherited from the parent; setpgid(2) can
 	// move a process (or a child, before it execs) into another group.
 	pgid: number;
@@ -3647,6 +4115,37 @@ export class Task implements ITask {
 	}
 
 	exec(filename: string, args: string[], env: Environment, cb: (err: any, pid: number) => void): void {
+		// follow symlinks to the real program, then require an execute
+		// bit.  This is the one check that even root cannot skip.
+		let r = this.kernel.fsmeta.resolvePath(this.cwd, filename, true);
+		if (r.err) {
+			cb({ errno: -r.err }, undefined);
+			return;
+		}
+		filename = r.path;
+		if (this.kernel.fsmeta.deniedTraverse(filename, this.uid, this.gid, 1)) {
+			cb({ errno: -constants.EACCES }, undefined);
+			return;
+		}
+		// stat first: a missing file must report ENOENT, not "no execute
+		// bit" -- the PATH search in spawn(2) only advances on ENOENT
+		this.kernel.fs.stat(filename, (serr: any) => {
+			if (serr) {
+				cb({ errno: -constants.ENOENT }, undefined);
+				return;
+			}
+			const o = this.kernel.fsmeta.owner(filename);
+			const perm = this.kernel.fsmeta.modeOf(filename, false);
+			if (!accessAllowed(perm, o.uid, o.gid, this.uid, this.gid, 1)) {
+				cb({ errno: -constants.EACCES }, undefined);
+				return;
+			}
+			this.startExec(filename, args, env, cb);
+		});
+	}
+
+	private startExec(filename: string, args: string[], env: Environment,
+	                  cb: (err: any, pid: number) => void): void {
 		this.pendingExePath = filename;
 		this.pendingArgs = args;
 		this.pendingEnv = env;
@@ -3665,9 +4164,21 @@ export class Task implements ITask {
 	chdir(path: string, cb: Function): void {
 		if (!path.length) {
 			cb(-constants.ENOENT);
+			return;
 		}
-		if (path[0] !== '/')
-			path = resolve(this.cwd, path);
+		// expand symlinks and check traversal before anything else: a
+		// process cannot discover what is inside a directory it may not
+		// search
+		let r = this.kernel.fsmeta.resolvePath(this.cwd, path, true);
+		if (r.err) {
+			cb(r.err);
+			return;
+		}
+		path = r.path;
+		if (this.kernel.fsmeta.deniedTraverse(path, this.uid, this.gid, 1)) {
+			cb(-constants.EACCES);
+			return;
+		}
 		// kernel-owned directories (/dev, /proc, /proc/<pid>) do not exist
 		// on disk, so stat() would say ENOENT; they are real directories
 		// as far as a process is concerned
@@ -3686,8 +4197,8 @@ export class Task implements ITask {
 			}
 			return;
 		}
-		// make sure we are chdir'ing into a (1) directory
-		// that (2) exists
+		// make sure we are chdir'ing into a (1) directory that (2)
+		// exists and (3) we may search
 		this.kernel.fs.stat(path, (err: any, stats: any) => {
 			if (err) {
 				cb(-EACCES);
@@ -3697,7 +4208,12 @@ export class Task implements ITask {
 				cb(-constants.ENOTDIR);
 				return;
 			}
-			// TODO: should we canonicalize this?
+			const o = this.kernel.fsmeta.owner(path);
+			const mode = this.kernel.fsmeta.modeOf(path, true);
+			if (!accessAllowed(mode, o.uid, o.gid, this.uid, this.gid, 1)) {
+				cb(-constants.EACCES);
+				return;
+			}
 			this.cwd = path;
 			cb(0);
 		});
@@ -4052,14 +4568,41 @@ export class Task implements ITask {
 		this.worker.postMessage(msg, transferrable || []);
 	}
 
-	/** uid/gid come from BROWSIX_UID / BROWSIX_GID, defaulting to 1000. */
+	/**
+	 * Identity, learned at exec time.
+	 *
+	 * Two rules, both of which a Unix would call setuid:
+	 *   * /bin/login and /usr/bin/su run as root, because they are the
+	 *     programs that authenticate; they then start the account's shell
+	 *     with BROWSIX_UID/GID naming the identity it earned.
+	 *   * any other program inherits its parent's identity.  Honouring
+	 *     BROWSIX_UID for everybody would have made `BROWSIX_UID=0 sh` a
+	 *     complete bypass of the permission bits.
+	 */
 	applyIdentity(): void {
 		const num = (v: any, dflt: number): number => {
 			const n = parseInt(v, 10);
 			return isFinite(n) ? n : dflt;
 		};
-		this.uid = num(this.env && this.env['BROWSIX_UID'], 1000);
-		this.gid = num(this.env && this.env['BROWSIX_GID'], 1000);
+		const parent = this.parent;
+		const env = this.env || {};
+		if (SETUID_PROGRAMS.indexOf(this.exePath) >= 0) {
+			this.uid = 0;
+			this.gid = 0;
+			return;
+		}
+		if (!parent) {
+			this.uid = num(env['BROWSIX_UID'], DEFAULT_UID);
+			this.gid = num(env['BROWSIX_GID'], DEFAULT_GID);
+			return;
+		}
+		if (parent.uid === 0) {
+			this.uid = num(env['BROWSIX_UID'], 0);
+			this.gid = num(env['BROWSIX_GID'], 0);
+			return;
+		}
+		this.uid = parent.uid;
+		this.gid = parent.gid;
 	}
 
 	exit(code: number): void {
@@ -4251,10 +4794,14 @@ export function BootWith(rootFs: any, cb: BootCallback, args: BootArgs = {}, wri
 	bfs.initialize(rootFs);
 	let fs = bfs.BFSRequire('fs');
 	let k = new Kernel(fs, nCPUs, args);
-	k.startPersistence();
-	// FIXME: this is for debugging purposes
-	(<any>window).kernel = k;
-	setImmediate(cb, null, k);
+	// the permission/link table has to be in memory before the console
+	// starts, or the first `ls -l` would show the defaults
+	k.loadFsMeta(() => {
+		k.startPersistence();
+		// FIXME: this is for debugging purposes
+		(<any>window).kernel = k;
+		setImmediate(cb, null, k);
+	});
 }
 
 export function BrowsixFSes(): any {

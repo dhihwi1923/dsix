@@ -96,9 +96,9 @@ await expect('basename', 'basename /usr/bin/ls', /^ls$/m);
 await expect('dirname', 'dirname /usr/bin/ls', /^\/usr\/bin$/m);
 await expect('realpath', 'realpath /etc/../etc/passwd', /^\/etc\/passwd$/m);
 await expect('md5sum', 'printf hello | md5sum', /^5d41402abc4b2a76b9719d911017c592/m);
-// symlinks are not supported: the kernel has no symlink(2) and the
-// bundled browser-node has no binding for it either
-await expect('ln 给出明确错误而不是崩溃', 'ln -s /etc/passwd /tmp/pw.link; echo rc=$?', /not supported/);
+// symlinks work now; hard links are refused with a reason
+await expect('ln -s 建出链接', 'ln -s /etc/passwd /tmp/pw.link; readlink /tmp/pw.link', /^\/etc\/passwd$/m);
+await expect('ln 硬链接给出明确理由', 'ln /etc/passwd /tmp/pw.hard', /hard links are not supported/);
 await expect('wc -w', 'printf "a b c\\n" | wc -w | tr -d " "', /^3$/m);
 
 // the shell must still be healthy

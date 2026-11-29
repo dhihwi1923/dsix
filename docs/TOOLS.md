@@ -1,6 +1,6 @@
 # 命令清单
 
-由构建产物生成：`dist/fs/usr/bin`。共 166 个文件（含同一工具的 C/JS/wasm 变体）。
+由构建产物生成：`dist/fs/usr/bin`。共 170 个文件（含同一工具的 C/JS/wasm 变体）。
 游戏和 bsd-games 不在其中——它们是软件包，见 [PACKAGES.md](PACKAGES.md)。
 
 ## 跑分
@@ -108,6 +108,24 @@ space/b 翻页、`g`/`G`、`/` 搜索、`n`/`N`、`-N` 行号、`-S` 不折行�
 ## 文件操作
 
 `cp` · `mv` · `rm` · `mkdir` · `rmdir` · `touch` · `ln` · `unlink` · `truncate` · `install` · `mktemp` · `split` · `dd` · `sync`
+
+## 权限与链接
+
+`chmod` · `chown` · `ln -s` · `readlink` · `realpath` · `ls -l`
+
+```
+chmod 644 note.txt          # 八进制
+chmod u+x,g-w note.txt      # 符号：u/g/o/a 与 +/-/=
+chmod -R 755 bin            # 递归
+chown 0:0 file              # 只有 root 能改属主
+ln -s /usr/bin/ls quick     # 软链接（硬链接不支持，会说明原因）
+readlink quick              # /usr/bin/ls
+readlink -f quick           # /usr/bin/ls（解析到底）
+ls -l                       # lrwxrwxrwx、真实 mode、属主、-> 目标
+```
+
+权限是内核真的会检查的：`chmod 644 prog` 之后 `./prog` 起不来（root 也一样），
+`chmod 700 dir` 之后别的账号连 `ls` 都不行。细节见 [PERMISSIONS.md](PERMISSIONS.md)。
 
 ## 归档
 

@@ -35,17 +35,26 @@ const wait = async (re, t = 30000) => {
 	while (Date.now() - s < t) { if (re.test(await screen())) return true; await page.waitForTimeout(100); }
 	return false;
 };
-const promptCount = async () => (await screen()).split('\n').filter((l) => /^[$#]\s?$/.test(l)).length;
+// Wait for the command to finish: the screen must have changed and the
+// last line must be a prompt.  Counting prompts (the old way) breaks as
+// soon as the scrollback fills up -- the count can *drop* -- which made
+// this suite fail under load even though the command had succeeded.
 async function settle(t = 60000, before = null) {
-	if (before === null) before = await promptCount();
 	const s = Date.now();
-	while (Date.now() - s < t) { if (await promptCount() > before) return true; await page.waitForTimeout(120); }
+	while (Date.now() - s < t) {
+		const now = await screen();
+		const lines = now.split('\n');
+		const last = lines[lines.length - 1] || '';
+		if ((before === null || now !== before) && /^[$#]\s?$/.test(last)) return true;
+		await page.waitForTimeout(120);
+	}
 	return false;
 }
 async function run(cmd, t = 120000) {
+	const before = await screen();
 	await page.keyboard.type(cmd, { delay: 2 });
 	await page.keyboard.press('Enter');
-	return settle(t);
+	return settle(t, before);
 }
 let fails = 0;
 const check = (ok, label) => { console.log((ok ? 'PASS ' : 'FAIL ') + label); if (!ok) fails++; };
@@ -70,7 +79,14 @@ check(await fileExists('/home/browsix/snap.zip'), '快照文件在 cwd');
 check(await run('dsixbackup list snap.zip') && /release\s+1\./.test(await screen()), 'list 读出 release 字段');
 check(/\/home\/browsix\/note\.txt/.test(await screen()), 'list 列出备份里的文件');
 const named = await run('cd / && dsixbackup');
-const namedOk = /dsix-backup-\d{8}-\d{4}\.zip/.test(await screen());
+// the name is also on disk: prefer that over a screen that may not have
+// scrolled into view yet under load
+let nameMatch = /dsix-backup-\d{8}-\d{4}\.zip/.exec(await screen());
+for (let i = 0; i < 10 && !nameMatch; i++) {
+	await page.waitForTimeout(300);
+	nameMatch = /dsix-backup-\d{8}-\d{4}\.zip/.exec(await screen());
+}
+const namedOk = !!nameMatch && await fileExists('/' + nameMatch[0]);
 if (!namedOk) console.log('  screen:\n' + (await screen()).split('\n').slice(-6).join('\n'));
 check(named && namedOk, '不带参数时用默认文件名 dsix-backup-<时间>.zip');
 await run('rm -f /dsix-backup-*.zip');

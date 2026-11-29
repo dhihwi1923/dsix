@@ -93,12 +93,18 @@ export class RegularFile implements IFile {
 	// file, regardless of the position passed to write(2)
 	append:   boolean;
 
+	// the path this handle was opened through, canonicalised by the
+	// kernel.  fstat(2)/fchmod(2) need it: the metadata table (permission
+	// bits, owner, symlink target) is keyed by path, not by inode.
+	path:     string;
+
 	constructor(kernel: IKernel, fd: number) {
 		this.kernel = kernel;
 		this.fd = fd;
 		this.refCount = 1;
 		this.pos = 0;
 		this.append = false;
+		this.path = null;
 	}
 
 	read(buf: Buffer, pos: number, cb: (err: any, len?: number) => void): void {
@@ -229,11 +235,22 @@ export class DirFile implements IFile {
 			// dirent bridge) rely on d_type, and UNKNOWN everywhere makes
 			// `find -type d` and friends useless.
 			const fsAny: any = fs;
+			// symlinks are not inodes in the backing store, so their type
+			// has to come from the kernel's metadata table
+			const meta: any = (<any>this.kernel).fsmeta;
 			let dents = files.map((n) => {
 				let type = fsAny.DT ? fsAny.DT.UNKNOWN : 0;
 				let ino = -1;
+				const child = (this.path === '/' ? '' : this.path) + '/' + n;
+				if (meta && typeof meta.isLink === 'function' && meta.isLink(child)) {
+					type = 10;                       // DT_LNK
+					let st: any = null;
+					try { st = this.kernel.fs.lstatSync(child); } catch (e) { /* no inode */ }
+					ino = (st && st.ino) || -1;
+					return new fs.Dirent(ino, type, n);
+				}
 				try {
-					const st = this.kernel.fs.statSync(this.path + '/' + n);
+					const st = this.kernel.fs.statSync(child);
 					ino = st.ino || -1;
 					type = st.isDirectory() ? 4 : st.isFile() ? 8 :
 						st.isSymbolicLink && st.isSymbolicLink() ? 10 : 0;

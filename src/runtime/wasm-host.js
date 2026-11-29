@@ -174,6 +174,16 @@
 
 	var ENOENT = -2;
 
+	/** Read a WASI string argument (pointer + explicit length). */
+	function wasiString(ptr, len) {
+		if (typeof len !== 'number' || len < 0) {
+			var n = 0;
+			while (heap8[ptr + n] !== 0 && n < 4096) n++;
+			len = n;
+		}
+		return String.fromCharCode.apply(null, heap8.subarray(ptr, ptr + len));
+	}
+
 	/** Does the directory containing `path` exist? */
 	function parentExists(path) {
 		var i = path.lastIndexOf('/');
@@ -329,8 +339,10 @@
 	wasi.fd_filestat_get = statToWasi;
 
 	wasi.path_filestat_get = function (dirfd, flags, pathPtr, pathLen, out) {
+		// lookupflags bit 0 is "follow symlinks": lstat(2) passes 0
+		var follow = (flags & 1) !== 0;
 		var ret = tryPath(pathPtr, function (at) {
-			return syscallSync(195, at, DATA + 512, 0, 0, 0, 0);   // stat64
+			return syscallSync(follow ? 195 : 196, at, DATA + 512, 0, 0, 0, 0);  // stat64 / lstat64
 		});
 		if (ret < 0) return toWasi(ret);
 		var m = DATA + 512;
@@ -341,7 +353,8 @@
 		var size = s8[m + 48] | (s8[m + 49] << 8) | (s8[m + 50] << 16) | (s8[m + 51] << 24);
 		setU32(out, 0); setU32(out + 4, 0);
 		setU32(out + 8, 0); setU32(out + 12, 0);
-		heap8[out + 16] = (mode & 0o170000) === 0o040000 ? 3 : 4;
+		var kind = mode & 0o170000;
+		heap8[out + 16] = kind === 0o040000 ? 3 : kind === 0o120000 ? 7 : 4;
 		setU32(out + 24, 1);
 		setU32(out + 32, size); setU32(out + 36, 0);
 		return ESUCCESS;
@@ -470,6 +483,21 @@
 		for (var i = 0; i < ret; i++) heap8[bufPtr + i] = s8[DATA + 2048 + i];
 		setU32(outPtr, ret);
 		return ESUCCESS;
+	};
+
+	// WASI path_symlink(old_path, old_path_len, fd, new_path, new_path_len).
+	// The target is stored verbatim (a dangling link is a valid link), so
+	// it is staged away from the area tryPath() uses.
+	wasi.path_symlink = function (oldPtr, oldLen, dirfd, newPtr, newLen) {
+		var target = wasiString(oldPtr, oldLen);
+		if (target.length > 1000) target = target.slice(0, 1000);
+		var TX = DATA + 4096;
+		for (var i = 0; i < target.length; i++) s8[TX + i] = target.charCodeAt(i);
+		s8[TX + target.length] = 0;
+		var ret = tryPath(newPtr, function (at) {
+			return syscallSync(88, TX, at, 0, 0, 0, 0);
+		});
+		return toWasi(ret);
 	};
 
 	wasi.args_sizes_get = function (argcPtr, bufSizePtr) {

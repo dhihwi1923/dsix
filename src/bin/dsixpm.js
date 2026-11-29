@@ -179,8 +179,10 @@ function parseArchive(data) {
 		if (prefix) name = prefix + '/' + name;
 		var payload = sub(data, off, off + size);
 		off += Math.ceil(size / BLOCK) * BLOCK;
+		// '2' is a symbolic link: its data is the target string, which the
+		// manifest hashes like any other payload
 		entries.push({ name: name, type: type, mode: mode, mtime: mtime,
-			size: size, data: (type === '0' || type === '7') ? payload : null });
+			size: size, data: (type === '0' || type === '7' || type === '2') ? payload : null });
 	}
 	return entries;
 }
@@ -703,13 +705,28 @@ function installOne(db, pkg, opts, cb) {
 		var f = m.files[i++];
 		var dest = PREFIX + '/' + f.path;
 		var data = pkg.payload[f.path];
+		// a link is not a file: create it with symlink(2) and let the
+		// kernel hold the target
+		if (f.target !== undefined) {
+			return mkdirp(dirname(dest), function () {
+				fs.unlink(dest, function () {          // replacing an old copy
+					fs.symlink(f.target, dest, function (le) {
+						if (le) return cb('cannot create link ' + dest + ': ' + errstr(le));
+						written++; bytes += String(f.target).length;
+						next();
+					});
+				});
+			});
+		}
 		mkdirp(dirname(dest), function () {
 			writeBytes(dest, data, function (e) {
 				if (e) return cb('cannot write ' + dest + ': ' + errstr(e));
 				written++; bytes += data.length;
-				// DSIX has no permission bits to set (see docs/PACKAGES.md);
-				// the manifest still records a mode for other hosts to use
-				next();
+				// the manifest's mode is applied for real now: `ls -l`
+				// shows it and the kernel enforces it
+				var mode = f.mode & 0o7777;
+				fs.chmod(dest, mode || (f.path.indexOf('bin/') === 0 ? 0o755 : 0o644),
+					function () { next(); });
 			});
 		});
 	}
@@ -740,8 +757,10 @@ function installOne(db, pkg, opts, cb) {
 			conflicts: m.conflicts || [],
 			installedAt: new Date().toISOString(),
 			files: m.files.map(function (f) {
-				return { path: f.path, size: f.size, sha256: f.sha256,
+				var rec = { path: f.path, size: f.size, sha256: f.sha256,
 					mode: f.mode || (f.path.indexOf('bin/') === 0 ? 0o755 : 0o644) };
+				if (f.target !== undefined) rec.target = f.target;
+				return rec;
 			})
 		};
 		cb(null, { name: m.name, version: m.version, arch: m.arch || 'wasm',
@@ -956,6 +975,19 @@ function cmdVerify(argv) {
 			(function nextFile() {
 				if (fi >= p.files.length) return nextPkg();
 				var f = p.files[fi++];
+				if (f.target !== undefined) {
+					// a link is checked by its target, not by following it:
+					// readFile() would return the file it points at
+					return fs.readlink(PREFIX + '/' + f.path, function (e2, target) {
+						if (e2 || String(target) !== f.target) {
+							out('changed  ' + PREFIX + '/' + f.path + '\n');
+							bad++;
+						} else {
+							checked++;
+						}
+						nextFile();
+					});
+				}
 				readBytes(PREFIX + '/' + f.path, function (e2, bytes) {
 					if (e2) {
 						out('missing  ' + PREFIX + '/' + f.path + '\n');
@@ -994,10 +1026,21 @@ function walk(dir, base, outList, cb) {
 					walk(full, rel, outList, function (e3) { if (e3) return cb(e3); next(); });
 					return;
 				}
-				readBytes(full, function (e4, bytes) {
-					if (e4) return cb('cannot read ' + full);
-					outList.push({ rel: rel, dir: false, bytes: bytes });
-					next();
+				// a symbolic link travels as a link (mode S_IFLNK + target),
+				// not as a copy of whatever it points at
+				fs.lstat(full, function (e6, lst) {
+					if (!e6 && lst && lst.isSymbolicLink && lst.isSymbolicLink()) {
+						return fs.readlink(full, function (e7, target) {
+							if (e7) return cb('cannot readlink ' + full);
+							outList.push({ rel: rel, dir: false, link: String(target) });
+							next();
+						});
+					}
+					readBytes(full, function (e4, bytes) {
+						if (e4) return cb('cannot read ' + full);
+						outList.push({ rel: rel, dir: false, bytes: bytes });
+						next();
+					});
 				});
 			});
 		})();
@@ -1032,6 +1075,14 @@ function cmdBuild(argv) {
 				if (it.rel === META_FILE) continue;
 				if (it.dir) {
 					entries.push({ name: 'payload/' + it.rel, type: '5', mode: 0o755 });
+					continue;
+				}
+				if (it.link !== undefined) {
+					var lb = new Uint8Array(utf8Encode(it.link));
+					files.push({ path: it.rel, size: lb.length, sha256: sha256(lb),
+						mode: 0o120777, target: it.link });
+					entries.push({ name: 'payload/' + it.rel, type: '2', mode: 0o777, data: lb });
+					total += lb.length;
 					continue;
 				}
 				var mode = it.rel.indexOf('bin/') === 0 ? 0o755 : 0o644;

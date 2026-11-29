@@ -59,16 +59,26 @@ function copyTree(src, dst, cb) {
 }
 
 function moveOne(src, dst) {
-	// fs.rename() exists as a wrapper but its binding does not, so it
-	// throws "binding.rename is not a function".  Copy + unlink is
-	// equivalent for an in-memory filesystem.
-	copyTree(src, dst, function (e2) {
-		if (e2) {
-			process.stderr.write('mv: ' + src + ' -> ' + dst + ': ' + errtext(e2) + '\n');
-			code = 1;
-		}
-		done();
-	});
+	// rename(2) first: it moves the entry itself, so a symbolic link stays
+	// a link and a directory keeps its metadata.  The binding was missing
+	// for a long time; fall back to copy+unlink if it still is.
+	var fallback = function () {
+		copyTree(src, dst, function (e2) {
+			if (e2) {
+				process.stderr.write('mv: ' + src + ' -> ' + dst + ': ' + errtext(e2) + '\n');
+				code = 1;
+			}
+			done();
+		});
+	};
+	try {
+		fs.rename(src, dst, function (e) {
+			if (e) return fallback();
+			done();
+		});
+	} catch (e) {
+		fallback();
+	}
 }
 
 function done() {

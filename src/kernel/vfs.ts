@@ -104,20 +104,24 @@ export class VirtualDirFile implements IFile {
  */
 export function writeStat(buf: Uint8Array, opts: {
 	mode?: number, size?: number, rdev?: number,
+	uid?: number, gid?: number, nlink?: number, mtime?: number,
 } = {}): void {
 	let mode = (opts.mode === undefined) ? 0o100644 : opts.mode;
 	let size = opts.size || 0;
 	let rdev = opts.rdev || 0;
+	let uid = opts.uid || 0;
+	let gid = opts.gid || 0;
+	let nlink = opts.nlink || ((mode & 0o040000) ? 2 : 1);
 
 	let view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 	for (let i = 0; i < buf.length; i++)
 		view.setUint8(i, 0);
 	view.setUint32(0, 0, true);                         // dev
 	view.setUint32(8, 1, true);                         // ino
-	view.setUint32(16, mode & 0o040000 ? 2 : 1, true);  // nlink
+	view.setUint32(16, nlink, true);
 	view.setUint32(24, mode, true);
-	view.setUint32(28, 0, true);                        // uid
-	view.setUint32(32, 0, true);                        // gid
+	view.setUint32(28, uid, true);
+	view.setUint32(32, gid, true);
 	// rdev is 8 bytes at offset 40; the encoded dev_t is in the low 4
 	view.setUint32(40, rdev, true);
 	view.setUint32(48, size, true);
@@ -126,9 +130,10 @@ export function writeStat(buf: Uint8Array, opts: {
 
 	// atime / mtime / ctime: seconds in the first half of each timespec
 	let nowSec = Math.floor(Date.now() / 1000);
-	[72, 88, 104].forEach(function (off) {
-		view.setUint32(off, nowSec, true);
-	});
+	let mtimeSec = opts.mtime ? Math.floor(opts.mtime / 1000) : nowSec;
+	view.setUint32(72, nowSec, true);
+	view.setUint32(88, mtimeSec, true);
+	view.setUint32(104, nowSec, true);
 }
 
 /** Linux dev_t encoding for (major, minor). */

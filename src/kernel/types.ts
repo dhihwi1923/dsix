@@ -30,6 +30,10 @@ export interface ConnectCallback {
 export interface IKernel {
 	fs: any; // FIXME
 
+	// permission bits, owners and symlinks (src/kernel/fsmeta.ts).  Typed
+	// loosely here to keep types.ts free of the import cycle.
+	fsmeta: any;
+
 	nCPUs: number;
 	debug: boolean;
 

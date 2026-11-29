@@ -77,8 +77,11 @@ payload/bin/tetris
 `PATH` 是 `/usr/local/bin:/usr/bin:/bin`，所以装来的东西**默认盖过** base 里的同名程序。
 `/usr/local` 和 `/var` 都在持久化范围内，刷新后包还在。
 
-DSIX **没有权限位**（内核不检查执行位，也没有 chmod 系统调用），所以包里带不带
-`x` 都能跑；`manifest.json` 里的 `mode` 只是给别的主机看的信息。
+`manifest.json` 里的 `mode` 是**真的**：`dsixpm` 装完每个文件都会 `chmod` 成清单里的
+值（`bin/*` 是 0755，其余 0644），并且内核随后按它检查执行权限（见
+[PERMISSIONS.md](PERMISSIONS.md)）。清单条目带 `target` 字段时是软链接（`mode` 记为 `0o120777`）：安装时用 `symlink(2)`
+创建，`dsixpm build` 会把构建目录里的符号链接原样打进包（ustar typeflag `2`），
+`dsixpm verify` 按链接目标校验而不是跟随链接。
 
 ## 依赖与版本
 
@@ -182,10 +185,10 @@ hello from a package
 - **没有回滚**：安装中途 I/O 失败会留下已经写进去的文件（sha256 在写之前就校验过了）
 - **数据库原地写**（worker 里没有 `rename(2)` 绑定），掉电式崩溃可能留下半截 JSON——
   会报「corrupt」而不是静默当成空表
-- **没有文件属主/权限**，也没有共享库、没有脚本依赖声明（`#!/usr/bin/env python` 之类的
-  依赖得自己写进 `depends`）
+- **没有文件属主**：`mode` 会落实（`chmod`），但 `uid`/`gid` 一律是安装者；没有共享库、
+  没有脚本依赖声明（`#!/usr/bin/env python` 之类的依赖得自己写进 `depends`）
 - sha256 是纯 JS 实现，2 MB 的包大约要多花一秒
-- 包里不能有符号链接
+- 硬链接（ustar typeflag `1`）不支持，软链接（`2`）支持
 - 持久化有 ~400 ms 的防抖：装完立刻关标签页可能丢掉最后一笔写入（正常刷新没问题）
 - 文件超过 2 MB 后，同步的 localStorage 镜像存不下，只剩 IndexedDB 一份快照
 

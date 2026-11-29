@@ -226,6 +226,7 @@ help      # 全部命令，按用途分组
 | `rogue` | **Rogue 5.4.4**（bsd-games non-free）原版编成 wasm：24×80 地牢、背包、存档、`/var/games/rogue.scores` 排行榜。软件包（`rogue_5.4.4.dpk`）。见 [docs/ROGUE.md](docs/ROGUE.md) |
 | `sysbench` | **sysbench 1.0.20 的 cpu 测试**原样移植成 wasm（`vendor/sysbench/`），单线程；`events per second` 可与原生 sysbench 对比。软件包（`sysbench_1.0.20.dpk`）。见 [docs/BENCH.md](docs/BENCH.md) |
 | `dsixbackup` | 备份/恢复：把可写层（你的文件 + 已装的包）打成普通 ZIP，经文件树 ⭳ 下载到主机，拖回来 `restore`。见 [docs/BACKUP.md](docs/BACKUP.md) |
+| `chmod` `chown` `ln -s` | **真的权限位与软链接**：mode/属主存在内核里，`chmod 644 prog` 之后 `./prog` 就起不来（root 也一样），`chmod 700 dir` 挡住别的账号；`ln -s` 的链接能被 `cd`/`open`/`exec` 穿透，随刷新和备份保留。见 [docs/PERMISSIONS.md](docs/PERMISSIONS.md) |
 
 编辑器用法：
 
@@ -803,7 +804,9 @@ shell 会一直等一个已经跑完的子进程。
 **限制**（都是真的，不是 TODO 措辞）：
 
 - 不能 `fork()`：同步 syscall 表里没有它（fork 要复制 JS 栈，只有 emterpreter 做得到）。
-- 没有 `symlink`/`dlopen`/线程；`socket` 只有异步版本，C 里用不了。
+- 没有 `dlopen`/线程；`socket` 只有异步版本，C 里用不了。
+- 软链接可用（WASI `path_symlink`/`path_readlink`），但 `chmod`/`chown` 没有 WASI 导入，
+  只有 JS 用户态能改权限位。
 - 堆固定 16 MiB，`-sALLOW_MEMORY_GROWTH=0`（共享内存不能长大）。
 - 一个程序 = 一个 worker，启动约 30 ms，`main` 返回后进程退出。
 
@@ -828,8 +831,8 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 - ⚠️ **在 shell 自己的终端上 `stty raw`** 会让 dash 失去行缓冲（真实终端同样如此；
   raw 模式是留给前台程序如 `vim`/`less` 的）
 - ⚠️ **node 程序的 `process.stdout.isTTY`** 仍是 false（browser-node 的 tty_wrap 是空类）
-- ⚠️ **`ln` 不可用**：内核还没有 `symlink(2)`，browser-node 也没有对应 binding，
-  所以 `ln` 会明确报错而不是崩溃（`docs/PLAN-SH.md` 里记着）
+- ⚠️ **硬链接不可用**：`ln` 不带 `-s` 会说明原因并以 2 退出（两个名字共用一个 inode
+  是底层字节存储表达不了的事）；软链接 `ln -s` 完全可用
 - ⚠️ 内核通过**伪文件**暴露能力（`/proc/tty/*`、`/proc/ps`、`/proc/kill`），
   而不是 ioctl(2) —— 因为预编译的 browser-node 里 ioctl/tty 都是空桩。这是有意的过渡 ABI。
 - ℹ️ `/dev` 与 `/proc` 是**内核合成**的目录（`ls /dev` 能看到 `null`/`zero`/`tty`…，

@@ -106,9 +106,83 @@ export function zipDirectory(dir) {
 	return Buffer.concat([...locals, centralBuf, eocd]);
 }
 
+/**
+ * Write the image's permission/symlink table (see src/kernel/fsmeta.ts).
+ *
+ * A stored ZIP has nowhere to keep a mode, and BrowserFS does not read the
+ * external attributes even if it did, so the kernel keeps the truth in
+ * /var/lib/dsix/fsmeta.json.  Only entries that differ from the default
+ * (0644 file, 0755 directory, owner 1000) are listed, which keeps the file
+ * around 4 KB: what it really carries is the executable bit of the ~200
+ * programs.
+ */
+export function writeFsMeta(fsRoot) {
+	const X = 0o111;
+	const entries = {};
+	let n = 0, links = 0, execs = 0;
+	const metaDir = path.join(fsRoot, 'var/lib/dsix');
+	fs.mkdirSync(metaDir, { recursive: true });
+	const metaFile = path.join(metaDir, 'fsmeta.json');
+
+	// Paths that belong to root even though the image is otherwise owned
+	// by the default account: the superuser's home and the credential
+	// file.  `ls -l /root` says root, and the console user cannot look
+	// inside -- which is the whole point of having modes.
+	function rootOwned(rel) {
+		if (rel === '/root' || rel.indexOf('/root/') === 0)
+			return { mode: rel === '/root' ? 0o700 : 0o644, uid: 0, gid: 0 };
+		if (rel === '/etc/shadow')
+			return { mode: 0o600, uid: 0, gid: 0 };
+		return null;
+	}
+
+	(function walk(dir, prefix) {
+		for (const name of fs.readdirSync(dir).sort()) {
+			const full = path.join(dir, name);
+			const rel = prefix + '/' + name;
+			if (full === metaFile)
+				continue;
+			const st = fs.lstatSync(full);
+			if (st.isSymbolicLink()) {
+				const own = rootOwned(rel);
+				entries[rel] = [null, own ? own.uid : null, own ? own.gid : null,
+					fs.readlinkSync(full)];
+				links++; n++;
+			} else if (st.isDirectory()) {
+				// the build host's umask is not the image's policy: a
+				// directory in the image is 0755, except /root
+				const own = rootOwned(rel);
+				if (own) {
+					entries[rel] = [own.mode, own.uid, own.gid];
+					n++;
+				}
+				walk(full, rel);
+			} else if (st.isFile()) {
+				const raw = st.mode & 0o7777;
+				// keep an explicit 0600 (secret files); everything else is
+				// "executable" or "not", as a Unix image would ship it
+				let mode = (raw & 0o111) ? 0o755 : (raw === 0o600 ? 0o600 : 0o644);
+				let uid = null, gid = null;
+				const own = rootOwned(rel);
+				if (own) { mode = own.mode; uid = own.uid; gid = own.gid; }
+				if (mode !== 0o644 || uid !== null || gid !== null) {
+					entries[rel] = [mode, uid, gid];
+					n++;
+					if (mode & X) execs++;
+				}
+			}
+		}
+	})(fsRoot, '');
+
+	const text = JSON.stringify({ version: 1, count: n, entries });
+	fs.writeFileSync(metaFile, text);
+	return { count: n, links: links, execs: execs, bytes: text.length };
+}
+
 export function packFs(distDir) {
 	const fsRoot = path.join(distDir, 'fs');
 	if (!fs.existsSync(fsRoot)) return null;
+	writeFsMeta(fsRoot);
 	const entries = [];
 	walk(fsRoot, '', entries);
 

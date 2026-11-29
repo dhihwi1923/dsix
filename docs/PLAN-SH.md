@@ -269,11 +269,12 @@ echo alive           # 永远不执行
 | 类别 | 工具 |
 |---|---|
 | 文本 | `grep -ivnclq`、`sed`（s///g、Np、Nd、正则/范围地址、-n）、`sort -rnu`、`cut -d/-c`、`uniq -cdu`、`tr -ds`、`diff`、`head`/`tail`/`wc` |
-| 文件 | `ls -la`（长格式）、`cp`、`mv`（无 rename(2)，走 copy+unlink）、`du`、`df`、`basename`、`dirname`、`realpath`、`md5sum` |
+| 文件 | `ls -la`（长格式、真实 mode/属主）、`cp`（保留 mode）、`mv`（rename(2)，退回 copy+unlink）、`du`、`df`、`basename`、`dirname`、`realpath`（跟随链接）、`md5sum` |
 | 进程 | `ps`（`/proc/ps`，含 PGID 与 stopped）、`kill`（`/proc/kill`） |
 
-**`ln` 是唯一没做成的**：内核只有 `readlink` 没有 `symlink(2)`，browser-node 也没有
-`binding.symlink`。现在它会明确报 "not supported" 而不是抛异常。要补需要两处一起改。
+**`ln` 原先没做成**（内核没有 `symlink(2)`，browser-node 也没有 `binding.symlink`），
+现在两处都补齐了：内核在 `fsmeta.ts` 里存链接目标，`ln -s` 可用；硬链接仍然明确拒绝
+（两个目录项共用一个 inode 是底层字节存储表达不了的事）。
 
 顺带发现并修掉的：上游 `grep` 只认 `-h`（`-c`/`-i`/`-v` 全废）、上游 `sort` 把 `-r`
 当文件名、上游 `ls -l` 根本不输出长格式、`fs.rename` 的 binding 缺失导致 `mv` 崩溃。

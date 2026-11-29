@@ -60,9 +60,13 @@ check(await waitIn(1, /^\/tmp$/m, 8000), 'tty2 里 cd /tmp');
 
 await page.click('[data-tab="c0"]');
 await page.waitForTimeout(600);
+// give tty1 a directory of its own, so "unaffected" is a real comparison
+await page.keyboard.type('cd /etc; pwd', { delay: 4 });
+await page.keyboard.press('Enter');
+check(await waitIn(0, /^\/etc$/m, 8000), 'tty1 里 cd /etc');
 await page.keyboard.type('pwd', { delay: 4 });
 await page.keyboard.press('Enter');
-check(await waitIn(0, /^\/$/m, 8000), 'tty1 的 cwd 不受影响（仍是 /）');
+check(await waitIn(0, /^\/etc$/m, 8000), 'tty1 的 cwd 不受 tty2 影响（仍是 /etc）');
 
 await page.keyboard.type('ps', { delay: 3 });
 await page.keyboard.press('Enter');

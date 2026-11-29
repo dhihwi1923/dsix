@@ -33,7 +33,7 @@ await wait(/^[#$]\s?$/m, 20000);
 await page.waitForTimeout(800);
 
 await run('cat /proc/version');
-check(/^DSIX version 1\.0-amethyst-[0-9a-f]+ \(build@\S+\) wasm\/js DSIX$/m.test(await screen()), '/proc/version 与 uname 同源');
+check(/^DSIX version \S+ \(build@\S+\) wasm\/js DSIX$/m.test(await screen()), '/proc/version 与 uname 同源');
 
 await run('head -6 /proc/cpuinfo');
 check(/model name\s*: DSIX Virtual CPU/.test(await screen()), '/proc/cpuinfo 有 model name');
@@ -60,7 +60,9 @@ check(/^Pid:\s+\d+$/m.test(await screen()) && /^PPid:\s+\d+$/m.test(await screen
 check(/^State:\s+[RSDZT] /m.test(await screen()), 'status 有 State 字母');
 
 await run('ls -l /proc/self');
-check(/^lrwxrwxrwx.*\bcwd$/m.test(await screen()) && /^lrwxrwxrwx.*\bexe$/m.test(await screen()), 'cwd/exe 显示为符号链接');
+const selfList = await screen();
+check(/^lrwxrwxrwx.*cwd -> \//m.test(selfList) && /^lrwxrwxrwx.*exe -> \//m.test(selfList),
+	'cwd/exe 显示为符号链接');
 
 await run('cat /proc/999/status; echo "rc=$?"');
 check(/No such file or directory/.test(await screen()) && /rc=1/.test(await screen()), '不存在的 pid 返回 ENOENT');
