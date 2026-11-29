@@ -12,7 +12,7 @@ function report(caps) {
 	row('serviceWorker', caps.sw ? 'available' : 'not available');
 	row('workers', 'yes (one per process)');
 	out += '\n';
-	out += '  DSIX 1.0 「Amethyst」 — GPL-3.0-or-later\n';
+	out += '  DSIX 1.1 「Armor」 — GPL-3.0-or-later\n';
 	out += '  source: https://github.com/dhihwi1923/dsix\n';
 	out += '  third-party licences: THIRD-PARTY.md in that repository\n\n';
 	process.stdout.write(out, function () { process.exit(0); });

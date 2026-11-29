@@ -1273,7 +1273,7 @@
 
     if (id === 0) {
       t.reset();
-      t.write('\x1b[1;32mDSIX\x1b[0m 1.0 \x1b[2m「Amethyst」\x1b[0m — POSIX in your browser\r\n');
+      t.write('\x1b[1;32mDSIX\x1b[0m 1.1 \x1b[2m「Armor」\x1b[0m — POSIX in your browser\r\n');
       t.write('内核已启动，文件系统已挂载。\r\n\r\n');
     } else {
       t.write('\x1b[1;32mDSIX\x1b[0m — 虚拟终端 /dev/' + tabName(id) + '\r\n\r\n');

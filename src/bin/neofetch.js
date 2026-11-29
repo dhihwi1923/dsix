@@ -85,7 +85,7 @@ function render() {
 	var rule = C2 + '-'.repeat(user.length + host.length + 1) + OFF;
 
 	var out = header + '\n' + rule + '\n';
-	out += prin('OS', 'DSIX 1.0 (Amethyst)');
+	out += prin('OS', 'DSIX 1.1 (Armor)');
 	out += prin('Host', 'wasm32 · Web Worker per process');
 	out += prin('Kernel', version + ' (wasm/js)');
 	out += prin('Uptime', clock(up));

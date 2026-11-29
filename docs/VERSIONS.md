@@ -11,8 +11,8 @@
 
 | 版本 | 代号 | 状态 |
 |---|---|---|
-| 1.0 | **Amethyst** | 当前 |
-| 1.1 | Armor | 计划 |
+| 1.0 | **Amethyst** | 已发布 |
+| 1.1 | **Armor** | 当前 |
 | 1.2 | Acacia | 计划 |
 | 1.3 | Armadillo | 计划 |
 | 1.4 | Arrow | 计划 |
@@ -21,6 +21,24 @@
 落地页 / `docs/VERSIONS.md` 的状态列，跑全量测试后重新打包 `dist-toy`。
 
 > 注意：代号只进版本字符串和登录横幅，**不要**改落地页主标题（主标题永远是 `DSIX`）。
+
+## 1.1 「Armor」的改动摘要
+
+1.0 是一个用 JavaScript 写的 POSIX 系统；1.1 的关键词是**真程序**——把「仿的」换成「原版
+编译成 wasm」，顺手把这条路走通需要的终端垫片补齐。
+
+- **真 wasm 用户态**：`src/runtime/wasm-host.js`，WASI 导入 + 同步系统调用；`vendor/wasi-compat/`
+  补了 termios、ioctl、sigaction、getcwd/chdir、mkstemp、getpwuid、umask、ttyname、
+  err(3)、BSD 头（`sys/cdefs.h`、`sys/param.h`、`sys/ttydefaults.h`、`sys/endian.h`、`sys/file.h`）
+- **GNU nano 8.7.1** + 真 ncurses 6.4（terminfo 编进库里）
+- **MicroPython 1.26**（`mpy`/`python`）
+- **GNU less 668**（`less` + `more`）
+- **bsd-games 2.17** 的 15 个程序 + `wargames`
+- **街机**：2048、cmatrix（ttytris/tt 做过又删了，俄罗斯方块统一用 bsd-games 的 `tetris`）
+- **终端**：全屏程序被 `^C` 打死时恢复备用屏幕；小窗口自动紧凑模式；`keydown` 兜底
+  （xterm 不出 `onData` 的环境里也能打字）；`?diag=1` 键盘诊断
+- **许可**：以 GPL-3.0-or-later 发布，`THIRD-PARTY.md` 逐项列第三方许可
+- 仓库整理：`dist-toy/`、`toy.zip`、`.scratch/` 移出版本控制（`.git` 从 422 MB 降到 18 MB）
 
 ## 1.0 的改动摘要
 

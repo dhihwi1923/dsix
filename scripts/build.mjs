@@ -35,7 +35,7 @@ try {
 try {
   gitTime = execFileSync('git', ['-C', root, 'log', '-1', '--format=%cI']).toString().trim();
 } catch (e) { /* ignore */ }
-const RELEASE = '1.0-amethyst-' + gitRev;
+const RELEASE = '1.1-armor-' + gitRev;
 
 // ---------------------------------------------------------------- clean
 fs.rmSync(dist, { recursive: true, force: true });
@@ -211,7 +211,7 @@ if (nW) log(nW + ' wasm programs');
 // a few files that make the system feel less empty
 fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '\n' +
-  '欢迎来到DSIX（1.0 Amethyst）！\n' +
+  '欢迎来到DSIX（1.1 Armor）！\n' +
   '该项目基于Browsix，让一个完整的posix兼容环境运行在浏览器中！\n' +
   '悲伤的是，Toy并不支持CORS，因此暂时不能运行编译为wasm的程序。\n' +
   '想要体验完整系统者，我会尽快部署。\n' +
@@ -243,7 +243,7 @@ fs.writeFileSync(path.join(fsRoot, 'etc/dsix-release'),
   'VERSION=' + gitTime + '\n' +
   'MACHINE=wasm/js\n' +
   'OS=DSIX\n' +
-  'CODENAME=Amethyst\n');
+  'CODENAME=Armor\n');
 log('release: ' + RELEASE);
 // no password for root by default: `su` works out of the box, `passwd`
 // sets one

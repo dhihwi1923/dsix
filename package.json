@@ -1,6 +1,6 @@
 {
   "name": "dsix",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "description": "DSIX — a POSIX-like system that runs entirely in your browser: TypeScript kernel, one Web Worker per process, real wasm userland",
   "type": "module",

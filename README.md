@@ -1,6 +1,6 @@
 # DSIX — 浏览器里的 POSIX 系统
 
-**1.0 「Amethyst」** · 内核、shell、编辑器、工具链全在浏览器里，每个进程一个 Web Worker。
+**1.1 「Armor」** · 内核、shell、编辑器、工具链全在浏览器里，每个进程一个 Web Worker。
 不是虚拟机，没有系统镜像。基于 Browsix 的进程模型与内核思想（见文末「上游与许可」）。
 
 ---
@@ -837,7 +837,7 @@ termios/信号语义、作业控制（`^Z`/`fg`/`bg`）和十来个用户态工�
 
 ## 版本与代号
 
-1.0 的代号是 **Amethyst**，之后按 [docs/VERSIONS.md](docs/VERSIONS.md) 的顺序推进：
+1.1 的代号是 **Armor**（1.0 是 **Amethyst**），之后按 [docs/VERSIONS.md](docs/VERSIONS.md) 的顺序推进：
 Armor → Acacia → Armadillo → Arrow。代号只出现在版本字符串和登录横幅，产品名始终是 DSIX。
 
 ## 复现与调试
