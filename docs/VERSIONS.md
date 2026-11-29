@@ -34,6 +34,8 @@
   逐文件 sha256，装前校验
 - `test/pkg.mjs`（41 项）；`test/games.mjs`、`test/bsdgames.mjs` 改成先装包再测
 - 上传目标改成 **shell 当前目录**（不再是文件树最后展开的目录）
+- `dsixbackup`：把可写层（文件 + 已装的包）打成普通 ZIP，可经预览栏 ⭳ 下载到主机、
+  拖回来恢复；恢复前逐个校验 sha256，校验不过一份都不写。见 [BACKUP.md](BACKUP.md)
 - 细节见 [PACKAGES.md](PACKAGES.md)
 
 还没有远程仓库：包从站点 `/pkg/` 下载后手动拖进来。`dist/pkg/index.json` 已经按未来

@@ -96,11 +96,24 @@ function walkSync(fs: any, path: string, out: PersistEntry[]): void {
 		try {
 			const data = fs.readFileSync(p);
 			// BrowserFS buffers are DataView-backed: indexing them yields
-			// undefined, so go through readUInt8
+			// undefined, so a naive copy has to go through readUInt8.  That
+			// is one call per byte, and a 2 MB package made every snapshot
+			// take long enough to lose a quick reload; view the same bytes
+			// directly when the buffer exposes its underlying ArrayBuffer.
 			const n = data.length || 0;
-			const u8 = new Uint8Array(n);
-			for (let k = 0; k < n; k++)
-				u8[k] = (typeof data.readUInt8 === 'function' ? data.readUInt8(k) : data[k]) & 0xff;
+			let u8 = null;
+			if (data.buffer && typeof data.byteOffset === 'number') {
+				try {
+					u8 = new Uint8Array(data.buffer, data.byteOffset, n).slice();
+				} catch (e2) {
+					u8 = null;
+				}
+			}
+			if (!u8) {
+				u8 = new Uint8Array(n);
+				for (let k = 0; k < n; k++)
+					u8[k] = (typeof data.readUInt8 === 'function' ? data.readUInt8(k) : data[k]) & 0xff;
+			}
 			out.push({ path: p, dir: false, data: u8 });
 		} catch (e) {
 			/* unreadable: skip it rather than losing the rest */

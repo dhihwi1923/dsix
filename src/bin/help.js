@@ -66,6 +66,12 @@ var SECTIONS = [
 		['caps', 'what this page can and cannot do'],
 		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
 	]],
+	['backup', [
+		['dsixbackup [FILE.zip]', 'snapshot /home /etc /var /usr/local into a zip'],
+		['dsixbackup list FILE.zip', 'what is in a snapshot'],
+		['dsixbackup restore FILE.zip', 'put it back (--dry-run to preview)'],
+		['file tree ⭳', 'download the selected file to the host (backups leave this way)'],
+	]],
 	['packages', [
 		['dsixpm install FILE.dpk', 'install a .dpk: plain ustar, unpacks into /usr/local'],
 		['dsixpm list / files / info', 'what is installed, what it owns, what it needs'],

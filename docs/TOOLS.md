@@ -3,6 +3,20 @@
 由构建产物生成：`dist/fs/usr/bin`。共 166 个文件（含同一工具的 C/JS/wasm 变体）。
 游戏和 bsd-games 不在其中——它们是软件包，见 [PACKAGES.md](PACKAGES.md)。
 
+## 备份与恢复
+
+`dsixbackup`
+
+```
+dsixbackup [FILE.zip]        # 把 /home /root /etc /var /usr/local 打成一份快照
+dsixbackup list FILE.zip     # 看里面有什么
+dsixbackup restore FILE.zip  # 恢复（--dry-run 只看计划）
+```
+
+快照是普通 ZIP（`snapshot.json` + `files/`），每个文件带 sha256；恢复前整体校验，
+不对就一份都不写。要把它带出浏览器：文件树里点中它，预览栏右上角的 **⭳** 下载。
+详见 [BACKUP.md](BACKUP.md)。
+
 ## 包管理
 
 `dsixpm`

@@ -189,6 +189,12 @@ hello from a package
 - 持久化有 ~400 ms 的防抖：装完立刻关标签页可能丢掉最后一笔写入（正常刷新没问题）
 - 文件超过 2 MB 后，同步的 localStorage 镜像存不下，只剩 IndexedDB 一份快照
 
+## 和备份的关系
+
+装进来的包就在 `/usr/local`，所以 [dsixbackup](BACKUP.md) 打快照时会一起带走，
+`/var/lib/dsixpm/installed.json` 也是。恢复之后 `dsixpm list` / `verify` 直接是对的。
+反向不成立：`.dpk` 只装程序，不保存你的文件。
+
 ## 测试
 
 `test/pkg.mjs`（41 项）走一遍完整路径：base 里确实没有 `tetris` → 拖入 `.dpk` →

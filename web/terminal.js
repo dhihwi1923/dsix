@@ -946,6 +946,41 @@
     previewEl.classList.add('show');
   }
 
+  // ---- download ------------------------------------------------------
+  // Backups (and anything else worth keeping) can only leave the browser
+  // through a download, so the preview pane owns one.
+  const downloadBtn = document.getElementById('btn-preview-download');
+
+  function readWhole(path) {
+    try {
+      const buf = kernel.fs.readFileSync(path);
+      const n = buf.length || 0;
+      const out = new Uint8Array(n);
+      for (let i = 0; i < n; i++) out[i] = byteAt(buf, i);
+      return { bytes: out };
+    } catch (e) {
+      return { error: e };
+    }
+  }
+
+  function downloadSelected() {
+    if (!selectedPath || !kernel) return;
+    const r = readWhole(selectedPath);
+    if (r.error) { toast('下载失败: ' + (r.error.message || r.error), true); return; }
+    const blob = new Blob([r.bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = selectedPath.replace(/\/$/, '').split('/').pop() || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    toast('已下载 ' + a.download + '（' + r.bytes.length + ' 字节）');
+  }
+
+  if (downloadBtn) downloadBtn.addEventListener('click', downloadSelected);
+
   // ---- auto-wrap toggle -------------------------------------
   const WRAP_KEY = 'browsix.previewWrap';
   const wrapBtn = document.getElementById('btn-preview-wrap');
@@ -1356,6 +1391,14 @@
   const clearBtn = document.getElementById('btn-clear');
   if (clearBtn) clearBtn.addEventListener('click', function () {
     if (!kernel || !kernel.clearPersisted) return;
+    // this throws away everything the user cannot get back from the image,
+    // so say how to keep a copy first
+    try {
+      const ok = window.confirm('这会删除浏览器里保存的全部文件，包括已安装的软件包。\n\n' +
+        '想留底：在终端里跑 dsixbackup，然后在文件树里点生成的 .zip，\n' +
+        '用预览栏右上角的 ⭳ 下载到主机。\n\n确定清空？');
+      if (!ok) return;
+    } catch (e) {}
     clearBtn.disabled = true;
     kernel.clearPersisted(function () {
       location.reload();

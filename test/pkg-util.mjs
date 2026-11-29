@@ -34,6 +34,11 @@ async function waitFor(page, re, t) {
 // which after login is /home/browsix)
 export async function dropFile(page, hostPath, name) {
 	const b64 = fs.readFileSync(hostPath).toString('base64');
+	// clear the previous toast so the wait below cannot match it
+	await page.evaluate(() => {
+		const el = document.getElementById('tree-toast');
+		if (el) el.textContent = '';
+	});
 	await page.evaluate(([b, n]) => {
 		const bin = atob(b);
 		const bytes = new Uint8Array(bin.length);
@@ -44,9 +49,17 @@ export async function dropFile(page, hostPath, name) {
 			dataTransfer: dt, bubbles: true, cancelable: true,
 		}));
 	}, [b64, name || path.basename(hostPath)]);
-	// the toast is the signal that the write finished
+	// the toast is the signal that the write finished; it was cleared
+	// above so this cannot match the previous upload.  It also names the
+	// directory the file landed in, which is the shell's cwd.
 	await waitFor(page, /已上传/, 20000);
-	return '/home/browsix/' + (name || path.basename(hostPath));
+	const toast = await page.evaluate(() => {
+		const el = document.getElementById('tree-toast');
+		return el ? el.textContent : '';
+	});
+	const m = /→\s*(\S+)/.exec(toast);
+	const dir = m ? m[1] : '/home/browsix';
+	return dir.replace(/\/$/, '') + '/' + (name || path.basename(hostPath));
 }
 
 // install dist/pkg/<name>_<version>.dpk (or an explicit path)

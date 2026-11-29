@@ -2111,6 +2111,8 @@ export class Kernel implements IKernel {
 	persistTimer: any = null;
 	persistSaving: boolean = false;
 	lastMirrorAt: number = 0;
+	/** the localStorage mirror cannot hold the tree any more */
+	mirrorDisabled: boolean = false;
 	wedgedSince: number = 0;
 	onWedged: (pid: number) => void = null;
 
@@ -2320,6 +2322,12 @@ export class Kernel implements IKernel {
 	 * is cheap but not free.
 	 */
 	private scheduleMirror(): void {
+		// Once the writable layer outgrows the localStorage budget (a
+		// package is enough) there is nothing to mirror: leave the dirty
+		// flag set for the IndexedDB timer instead of walking megabytes on
+		// every write.
+		if (this.mirrorDisabled)
+			return;
 		const t = now();
 		if (t - this.lastMirrorAt < 100)
 			return;
@@ -2340,8 +2348,15 @@ export class Kernel implements IKernel {
 		if (!this.fs)
 			return;
 		try {
-			saveLocal(collect(this.fs));
-			this.persistDirty = false;
+			const wrote = saveLocal(collect(this.fs));
+			// Only a mirror that was actually written makes the snapshot
+			// current.  Clearing the flag after a failed save used to drop
+			// every later IndexedDB flush, which is exactly how an
+			// installed package could vanish on reload.
+			if (wrote)
+				this.persistDirty = false;
+			else
+				this.mirrorDisabled = true;
 		} catch (e) {
 			console.warn('[persist] sync flush failed:', e);
 		}
@@ -2356,11 +2371,17 @@ export class Kernel implements IKernel {
 		}
 		this.persistSaving = true;
 		this.persistDirty = false;
+		const started = now();
 		saveTree(this.fs, (err?: any) => {
 			this.persistSaving = false;
 			if (err) {
 				this.persistDirty = true;
 				console.warn('[persist] save failed:', err);
+			} else {
+				const took = now() - started;
+				// a slow snapshot is why a reload can lose the last write
+				if (took > 250)
+					console.warn('[persist] slow snapshot: ' + Math.round(took) + ' ms');
 			}
 			if (cb)
 				cb(err);

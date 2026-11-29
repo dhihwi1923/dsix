@@ -168,7 +168,19 @@ await page.reload();
 await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 40000 });
 await wait(/^[$#]\s?$/m, 40000);
 await page.waitForTimeout(2500);
-check(await run('dsixpm list') && /bsdgames\s+2\.17/.test(await screen()), '刷新后包数据库还在');
+// the restore replays the snapshot file by file, so the database is
+// only guaranteed to be there once the shell is: give it a moment and
+// retry rather than racing the first prompt
+let dbBack = false;
+for (let i = 0; i < 12 && !dbBack; i++) {
+	await run('dsixpm list');
+	dbBack = /bsdgames\s+2\.17/.test(await screen());
+	if (!dbBack) await page.waitForTimeout(500);
+}
+if (!dbBack)
+	console.log('  db:', await page.evaluate(() => new Promise((r) =>
+		window.kernel.fs.readFile('/var/lib/dsixpm/installed.json', 'utf8', (e, t) => r(e ? String(e) : String(t).slice(0, 200))))));
+check(dbBack, '刷新后包数据库还在');
 check(await fileExists('/usr/local/bin/tetris'), '刷新后包文件还在');
 check(await run('dsixpm verify') && /all match/.test(await screen()), '刷新后文件校验仍通过');
 
@@ -177,6 +189,17 @@ check(await run('dsixpm remove bsdgames', 40000) && /removed bsdgames 2\.17/.tes
 check(!(await fileExists('/usr/local/bin/tetris')), '卸载后 tetris 不在 PATH 里');
 check(await run('dsixpm list') && /no packages installed/.test(await screen()), '卸载后 list 为空');
 check(await fileExists('/var/lib/dsixpm/installed.json'), '数据库文件仍在（空表）');
+
+// ... and that removal is persisted too: a snapshot taken before an
+// uninstall must not come back on reload
+await page.waitForTimeout(1500);
+await page.reload();
+await page.waitForFunction(() => window.kernel !== undefined, null, { timeout: 40000 });
+await wait(/^[$#]\s?$/m, 40000);
+await page.waitForTimeout(2000);
+check(await run('dsixpm list') && /no packages installed/.test(await screen()),
+	'卸载也会持久化（刷新后依然没有包）');
+check(!(await fileExists('/usr/local/bin/tetris')), '刷新后也没有残留的包文件');
 
 check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors[0] : ''));
 console.log(fails ? '\n' + fails + ' FAILED' : '\nOK');
