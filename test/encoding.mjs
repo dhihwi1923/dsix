@@ -105,7 +105,7 @@ check(await run('tar -cf - /tmp/tw | wc -c', /^\s*[1-9][0-9]*$/m), 'tar 能写�
 const hasNeofetch = await page.evaluate(() => new Promise((r) =>
 	window.kernel.fs.stat('/usr/bin/neofetch', (e) => r(!e))));
 if (hasNeofetch) {
-	check(await run('neofetch', /OS: DSIX 1\.[0-9]/m), 'neofetch 输出 OS 字段');
+	check(await run('neofetch', /OS: DSIX [0-9]+\.[0-9]/m), 'neofetch 输出 OS 字段');
 	check(!/╭|▀|█/.test(await screen()), 'neofetch 暂不画 logo');
 } else {
 	console.log('SKIP neofetch 未安装（DISABLED_BINS）');

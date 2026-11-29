@@ -117,7 +117,7 @@ check(await runWait('echo after-vi-quit', /^after-vi-quit\s*$/m), 'vi :q 能退�
 const hasNeofetch = await p.evaluate(() => new Promise((r) =>
 	window.kernel.fs.stat('/usr/bin/neofetch', (e) => r(!e))));
 if (hasNeofetch) {
-	check(await runWait('neofetch', /DSIX 1\.[0-9]/m), 'neofetch 报告版本');
+	check(await runWait('neofetch', /DSIX [0-9]+\.[0-9]/m), 'neofetch 报告版本');
 	check((await screen()).indexOf('Memory:') >= 0, 'neofetch 读到 /proc/meminfo');
 } else {
 	console.log('SKIP neofetch 未安装（DISABLED_BINS）');

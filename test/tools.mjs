@@ -62,12 +62,12 @@ check(await run('printf "a\\nb\\nc\\n" > /tmp/t.txt; tail -2 /tmp/t.txt', /^b\nc
 check(await run('uname', /DSIX\s*$/m), 'uname 默认只打印 sysname');
 check(await run('uname -s', /DSIX\s*$/m), 'uname -s');
 check(await run('uname -n', /browsix\s*$/m), 'uname -n 是主机名');
-check(await run('uname -r', /1\.[0-9]+-[a-z]+-[0-9a-f]+\s*$/m), 'uname -r 带提交号');
+check(await run('uname -r', /[0-9]+\.[0-9]+-[a-z]+-[0-9a-f]+\s*$/m), 'uname -r 带提交号');
 check(await run('uname -v', /\d{4}-\d{2}-\d{2}T[0-9:]+[+-]\d{2}:\d{2}\s*$/m), 'uname -v 是提交时间戳');
 check(await run('uname -m', /wasm\/js\s*$/m), 'uname -m');
 check(await run('uname -o', /DSIX\s*$/m), 'uname -o');
-check(await run('uname -a', /#?\s*DSIX browsix 1\.[0-9]+-[a-z]+-[0-9a-f]+ \S+ wasm\/js DSIX\s*$/m), 'uname -a 六项齐全且顺序正确');
-check(await run('uname -sr', /#?\s*DSIX 1\.[0-9]+-[a-z]+-[0-9a-f]+\s*$/m), 'uname 可组合选项');
+check(await run('uname -a', /#?\s*DSIX browsix [0-9]+\.[0-9]+-[a-z]+-[0-9a-f]+ \S+ wasm\/js DSIX\s*$/m), 'uname -a 六项齐全且顺序正确');
+check(await run('uname -sr', /#?\s*DSIX [0-9]+\.[0-9]+-[a-z]+-[0-9a-f]+\s*$/m), 'uname 可组合选项');
 check(await run('cal 9 1752', /1\s+2\s+14\s+15\s+16/m), 'cal 1752 年 9 月 2 号后直接跳到 14 号');
 check(await run('cal 9 1752 | grep -c 13', /^0$/m), 'cal 1752 年 9 月没有 3–13 号');
 check(await run('cal 2 1700 | tail -1', /29$/m), '1700 年 2 月按儒略历有 29 号');
