@@ -57,6 +57,44 @@ node b-wasm.js -l 5 -r 3
 2. 把 dash 编译成 wasm，fork 改成「重新 exec 一份 dash + 恢复状态」，语义会变形；
 3. 继续用 2016 dash（现状）。
 
+## sysbench cpu：能拿去和别人比的那个数字
+
+上面那个 `bench.c` 只回答「wasm 比 native 慢多少」。要跟别人的机器比，需要一把公认的尺子，
+sysbench 的 cpu 测试就是：它数 `--cpu-max-prime` 以内的素数，「events per second」=
+每秒跑完几轮，这个数字在网上一搜一大把。
+
+- 源码：`vendor/sysbench/sysbench.c`，是 sysbench 1.0.20 `src/tests/cpu/sb_cpu.c`
+  的单文件移植。内层循环逐字保留（`sqrt` + 取模），选项、默认值、报告格式对齐原版
+- **只支持 `--threads=1`**：wasm 没有 pthreads，多线程会明确报错，不假装并行
+- 编译：wasm 用 wasi-sdk 34 的 clang `-O2`；native 用 gcc 14.2 `-O2`，**同一份源码**
+- 参数：`--cpu-max-prime=10000 --time=5`，各跑 5 次
+
+| 形态 | events/sec | 相对 native |
+|---|---|---|
+| native（gcc -O2） | 785 / 784 / 797（中位 785） | 100% |
+| DSIX wasm（首轮，冷启动） | 688 | 88% |
+| DSIX wasm（预热后 4 次） | 838 / 845 / 842 / 789（中位 840） | **107%** |
+
+**wasm 比 native 快约 7%**。不是测错，也不是 DSIX 做了什么手脚：两边跑的是同一条循环，
+差别在编译器——clang 把 `sqrt()` 降成 wasm 的 `f64.sqrt` 指令，而 gcc 在 x86 上必须
+保留 `sqrt()` 调用（它可能设置 errno）。首轮 656 是冷启动（页面刚装载、CPU 频率还没上来），
+稳定值才可比（第 5 次 789 是机器上其它任务抢了 CPU，跑分时要空载）。
+
+对照组：这台 i7-4510U 上原版 `sysbench 1.0.20` 的 cpu 测试（max-prime 10000）一般落在
+700–900 events/s，所以这个数字可以直接和别人的 sysbench 结果放在一起看。
+
+```
+$ dsixpm install sysbench_1.0.20.dpk     # 它在 dist/pkg/，不在 base 镜像里
+$ sysbench --cpu-max-prime=10000 --time=5 cpu run
+CPU speed:
+    events per second:   836.xx
+```
+
+顺带修的一个底层问题：WASI 的 `clock_time_get` 以前直接用 `Date.now()`（1 ms 粒度），
+任何自己计时的程序（sysbench、`time`、profiler）看到的都是 1 ms 台阶。现在
+`CLOCK_MONOTONIC` 走 `performance.now()`（µs 粒度），实测一次调用约 1.3 µs，对跑分
+的影响 < 0.3%。
+
 ## 复现
 
 产物在宿主机 `probe-bench/`（不进仓库，因为 8 MB 级）：

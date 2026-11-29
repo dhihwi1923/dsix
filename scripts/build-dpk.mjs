@@ -36,6 +36,12 @@ export const PACKAGES = [
 		files: ['usr/bin/cmatrix'],
 	},
 	{
+		name: 'sysbench',
+		version: '1.0.20',
+		summary: 'sysbench cpu test: primes below --cpu-max-prime, events/sec',
+		files: ['usr/bin/sysbench'],
+	},
+	{
 		name: 'bsdgames',
 		version: '2.17',
 		summary: '15 classic BSD games, plus the wargames script',

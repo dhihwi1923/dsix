@@ -3,6 +3,22 @@
 由构建产物生成：`dist/fs/usr/bin`。共 166 个文件（含同一工具的 C/JS/wasm 变体）。
 游戏和 bsd-games 不在其中——它们是软件包，见 [PACKAGES.md](PACKAGES.md)。
 
+## 跑分
+
+`sysbench`（软件包：`sysbench_1.0.20.dpk`）
+
+sysbench 1.0.20 的 **cpu 测试**原样移植（`vendor/sysbench/sysbench.c`，内层循环逐字
+保留），所以它打出来的 `events per second` 可以和别人的 sysbench 比。只有
+`--threads=1`：wasm 没有 pthreads，多线程会明确拒绝。
+
+```
+$ sysbench --cpu-max-prime=10000 --time=5 cpu run
+CPU speed:
+    events per second:   836.xx
+```
+
+数字与测量方法见 [BENCH.md](BENCH.md)。
+
 ## 备份与恢复
 
 `dsixbackup`

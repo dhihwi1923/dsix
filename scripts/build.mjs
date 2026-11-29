@@ -342,6 +342,17 @@ try {
   log('bsd-games skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
 }
 
+// sysbench's cpu test (vendor/sysbench): a benchmark needs to be the same
+// program everywhere, so this is the actual sysbench loop, compiled with
+// -O2, and it ships as a package like the games do.
+try {
+  const { buildSysbench } = await import('./build-sysbench.mjs');
+  const nSb = buildSysbench(path.join(fsRoot, 'usr/bin'), log);
+  if (nSb) log('sysbench');
+} catch (e) {
+  log('sysbench skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+}
+
 // The games are built into the image above, then packed into .dpk files
 // and taken back out of it: they are the first real users of dsixpm.
 // dist/pkg/ is a plain download directory -- no server, no index service.

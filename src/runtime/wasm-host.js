@@ -520,12 +520,26 @@
 		return ESUCCESS;
 	};
 
+	// WASI clock ids: 0 realtime, 1 monotonic, 2/3 process/thread cputime.
+	// Date.now() only has millisecond resolution, which makes a program
+	// that times its own work (sysbench, time(1), any profiler) see
+	// 1 ms steps; monotonic uses performance.now() when the page has it.
 	wasi.clock_time_get = function (id, precision, out) {
-		setU64(out, Math.floor(Date.now() * 1e6));
+		var ms;
+		if (id === 1 && typeof performance !== 'undefined' && performance.now)
+			ms = performance.now();
+		else
+			ms = Date.now();
+		setU64(out, Math.floor(ms * 1e6));
 		return ESUCCESS;
 	};
 
-	wasi.clock_res_get = function (id, out) { setU64(out, 1000000); return ESUCCESS; };
+	wasi.clock_res_get = function (id, out) {
+		var nanos = (id === 1 && typeof performance !== 'undefined' && performance.now)
+			? 1000 : 1000000;
+		setU64(out, nanos);
+		return ESUCCESS;
+	};
 
 	wasi.random_get = function (ptr, len) {
 		var b = heap8.subarray(ptr, ptr + len);

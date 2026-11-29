@@ -35,6 +35,7 @@ const suites = [
   ['games',       '娱乐程序：2048 / cmatrix（raw 模式、帧计时、退出恢复）'],
   ['pkg',         '包管理器：.dpk 安装/校验/依赖/冲突/卸载/持久化'],
   ['backup',      '备份/恢复：zip 快照、下载到主机、拖回来还原'],
+  ['sysbench',    '跑分：sysbench cpu 测试（包安装、报告格式、分数合理性）'],
 
   ['bsdgames',    'bsd-games：primes/caesar/morse/pom/rain/snake/gomoku/tetris'],
   ['toy',         '上传产物：/toy/<slug>/ 下无 COOP/COEP 也能跑'],
@@ -51,7 +52,7 @@ const fast = args.includes('--fast');
 const jobs = jobsValue ? Math.max(1, parseInt(jobsValue, 10) || 1) : 2;
 
 // the suites that catch most regressions, for a quick loop (~4 min)
-const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'vkbd', 'nano', 'viewers', 'bsdgames', 'games', 'pkg', 'backup', 'toy']);
+const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'vkbd', 'nano', 'viewers', 'bsdgames', 'games', 'pkg', 'backup', 'sysbench', 'toy']);
 
 const selected = suites.filter(([name]) =>
   (only ? name === only : true) && (!fast || FAST.has(name)));

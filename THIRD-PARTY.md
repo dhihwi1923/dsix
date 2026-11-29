@@ -36,6 +36,7 @@ DSIX 自己的代码，会**静态链接进每一个 wasm 程序**。因此每�
 | 2048.c | 1.0.3 | MIT | `scripts/fetch-games.mjs`（GitHub） | 无 |
 | bsd-games | 2.17 | BSD-2/3-Clause（见下） | `vendor/src/bsdgames_2.17.orig.tar.gz` | `vendor/games/bsdgames-*.patch`（两处编译性修补） |
 | MicroPython | 1.26 | MIT | `scripts/fetch-micropython.mjs` | 无（改动在 `vendor/micropython/`） |
+| sysbench（cpu 测试） | 1.0.20 | GPL-2.0-**or-later** | `vendor/sysbench/sysbench.c`（单文件移植） | 去掉 Lua/线程/OLTP，只保留 cpu 测试；循环与输出格式逐字对齐。GPLv2+ 可以升到 v3，与本项目同协议 |
 
 GPL 的源码义务怎么满足：`scripts/fetch-*.mjs` 按钉死的版本/commit 下载**未修改的
 上游源码**，我们对它们的修改以 patch 形式放在 `vendor/` 下。拿到本仓库的人跑一遍
