@@ -21,7 +21,7 @@
 ## 游戏（bsd-games）
 
 `primes` · `number` · `caesar` · `morse` · `random` · `pig` · `bcd` · `arithmetic`
-· `pom` · `rain` · `snake` · `gomoku` · `tetris` · `wargames`
+· `pom` · `rain` · `snake` · `gomoku` · `tetris` · `ppt` · `worms` · `wargames`
 
 bsd-games 2.17 的精简移植，见 [BSDGAMES.md](BSDGAMES.md)。
 

@@ -77,6 +77,9 @@ check(await wait(/^\d+$/m), 'number 打印随机数');
 await run('echo 42 | wargames');
 check(await wait(/Would you like to play a game/), 'wargames 是那个 shell 脚本，能跑');
 
+await run('echo "hi" | ppt | head -2');
+check(await wait(/^\|/m), 'ppt 打得出纸带');
+
 // ---- curses: rain is animation only, no keys needed -------------------
 await page.keyboard.type('rain', { delay: 2 });
 await page.keyboard.press('Enter');
@@ -91,6 +94,15 @@ const promptBeforeRain = await promptCount();
 await page.keyboard.press('Control+c');
 check(await settle(25000, promptBeforeRain), '^C 停掉 rain');
 check((await ttyState()).icanon, 'rain 之后终端回到 cooked');
+
+// ---- worms ------------------------------------------------------------
+await page.keyboard.type('worms', { delay: 2 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(1800);
+check(await wait(/O/, 15000), 'worms 画得出虫子');
+const promptBeforeWorms = await promptCount();
+await page.keyboard.press('Control+c');
+check(await settle(25000, promptBeforeWorms), '^C 退出 worms');
 
 // ---- snake ------------------------------------------------------------
 await page.keyboard.type('snake', { delay: 2 });

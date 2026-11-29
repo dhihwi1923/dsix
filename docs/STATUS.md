@@ -42,7 +42,7 @@ SharedArrayBuffer:   undefined
 | **`getcwd` 长度为 0** | 陷阱 183 用了 `byteLength`，而 `utf8ToBytes()` 返回普通数组 → 所有 wasm 程序的相对路径都按 `/` 解析 |
 | **登录家目录** | 登录 shell 落在 `/home/<user>`（`$ENV` → `/etc/profile`），不再是 `/` |
 | **GNU less / more** | less 668 编成 wasm（330 KB），`more` 是同一个二进制在 `argv[0]=more` 时的 more 模式；autotools 交叉编译，configure 的探测要链接 wasi 垫片，所以垫片被打成 `libdsixcompat.a` |
-| **bsd-games** | 2.17 的精简移植：13 个程序 + `wargames` 脚本编成 wasm；`err.h`/`sys/cdefs.h`/`sys/param.h`/`sys/ttydefaults.h`/`sys/endian.h` 补在 `vendor/wasi-compat/` |
+| **bsd-games** | 2.17 的精简移植：15 个程序 + `wargames` 脚本编成 wasm；`err.h`/`sys/cdefs.h`/`sys/param.h`/`sys/ttydefaults.h`/`sys/endian.h` 补在 `vendor/wasi-compat/` |
 | **街机双件套** | `2048` 1.0.3 / `cmatrix` 2.0 编成 wasm（ttytris 和 tt 已删除，俄罗斯方块统一用 bsd-games 的 `tetris`）；小屏自动紧凑模式（12px 字体、无文件树、26px 工具栏），否则 `tetris` 会因为 40×23 的要求直接退出 |
 | **键盘丢键** | 有的环境里 xterm 的 `onData` 根本不出数据（IME / 浏览器不发 textarea 的 input 事件），全屏程序就"收不到键盘"。`web/terminal.js` 现在默认挂一个 **keydown 兜底**：`keydown` 之后 30ms 内 xterm 没送来字节，就自己按 `key` 生成字节直接交给内核（可打印字符、Ctrl-字母、Enter/Tab/Backspace/Esc、方向键、Home/End/Delete/PgUp/PgDn、Shift-Tab）。中文输入框、落地页、别的标签页里的按键会被挡掉 |
 | **^C 与备用屏幕** | 全屏程序被 `^C` 打死时会退出备用屏幕并复位 SGR，提示符不再粘在游戏画面上 |

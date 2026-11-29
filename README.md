@@ -217,7 +217,7 @@ help      # 全部命令，按用途分组
 | `top` | `/proc` 实时视图（`-b` 批量、`-n` 次数、`-d` 间隔）；本内核没有 CPU 计时，`%CPU` 恒为 0 |
 | `more` / `less` | **真的 GNU less 668**（wasm + ncurses）：space/b、`g`/`G`、`/`搜索、`n`/`N`、`-N` 行号、`-S` 不折行；`more` 是同一个程序在 `argv[0]=more` 时的 more 模式 |
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
-| `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `tetris` `wargames` … | **bsd-games 2.17** 的精简移植（13 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
+| `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `tetris` `ppt` `worms` `wargames` … | **bsd-games 2.17** 的精简移植（15 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
 | `2048` `cmatrix` | 两个**原版**街机程序编成 wasm：2048.c 1.0.3、cmatrix 2.0（俄罗斯方块在 bsd-games 那组里）。见 [docs/GAMES.md](docs/GAMES.md) |
 
 编辑器用法：

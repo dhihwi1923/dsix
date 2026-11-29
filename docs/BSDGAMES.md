@@ -1,4 +1,4 @@
-# bsd-games：13 个程序和 1 个脚本
+# bsd-games：15 个程序和 1 个脚本
 
 > 状态：**能用**。bsd-games 2.17 里挑出不需要数据文件、不需要 `fork(2)` 的
 > 那些，直接编成 wasm32-wasip1，链的是和 `nano` 同一份 ncurses。
@@ -20,6 +20,8 @@
 | `snake` | 贪吃蛇，`x` 退出 | 221 KB |
 | `gomoku` | 五子棋（先选 black/white，再输坐标如 `h8`） | 220 KB |
 | `tetris` | 俄罗斯方块：`j`/`l` 移动、`k` 旋转、空格直落、`p` 暂停、`q` 退出 | 134 KB |
+| `ppt` | 把文本打成纸带的样子 | 30 KB |
+| `worms` | 满地乱爬的虫子（curses） | 220 KB |
 | `wargames` | 1983 年那部电影，原版是 `/bin/sh` 脚本，原样装进去 | — |
 
 ```
@@ -96,7 +98,7 @@ fork 那类要等内核的 `fork()` 支持。
 ## 测试
 
 ```
-node scripts/test-all.mjs bsdgames --jobs 1     # 26 项，约 35 秒
+node scripts/test-all.mjs bsdgames --jobs 1     # 29 项，约 38 秒
 ```
 
 覆盖：`primes` 的区间边界、`caesar`/`pig`/`morse`/`pom`/`number` 的输出、`wargames`

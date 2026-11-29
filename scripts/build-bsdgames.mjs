@@ -50,6 +50,8 @@ const GAMES = [
 	{ name: 'arithmetic', files: ['arithmetic/arithmetic.c'] },
 	{ name: 'pom', files: ['pom/pom.c'] },
 	{ name: 'rain', files: ['rain/rain.c'] },
+	{ name: 'ppt', files: ['ppt/ppt.c'] },
+	{ name: 'worms', files: ['worms/worms.c'] },
 	{
 		name: 'snake',
 		files: ['snake/snake/snake.c'],
