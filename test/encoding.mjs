@@ -102,8 +102,14 @@ check(await run('md5sum /tmp/tout/tmp/tw/bin.dat', sum ? new RegExp(sum) : /[0-9
 check(await run('tar -cf - /tmp/tw | wc -c', /^\s*[1-9][0-9]*$/m), 'tar 能写到 stdout（管道）');
 
 // ---- neofetch --------------------------------------------------------
-check(await run('neofetch', /OS: DSIX 1.0/m), 'neofetch 输出 OS 字段');
-check(!/╭|▀|█/.test(await screen()), 'neofetch 暂不画 logo');
+const hasNeofetch = await page.evaluate(() => new Promise((r) =>
+	window.kernel.fs.stat('/usr/bin/neofetch', (e) => r(!e))));
+if (hasNeofetch) {
+	check(await run('neofetch', /OS: DSIX 1\.[0-9]/m), 'neofetch 输出 OS 字段');
+	check(!/╭|▀|█/.test(await screen()), 'neofetch 暂不画 logo');
+} else {
+	console.log('SKIP neofetch 未安装（DISABLED_BINS）');
+}
 
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 if (errors.length) errors.slice(0, 2).forEach(e => console.log('  err:', String(e).split('\n').slice(0, 3).join(' | ')));

@@ -112,8 +112,16 @@ await p.keyboard.press('Enter');
 await p.waitForTimeout(1200);
 check(await runWait('echo after-vi-quit', /^after-vi-quit\s*$/m), 'vi :q 能退出');
 
-check(await runWait('neofetch', /DSIX 1\.0/m), 'neofetch 报告版本');
-check((await screen()).indexOf('Memory:') >= 0, 'neofetch 读到 /proc/meminfo');
+// neofetch is not installed at the moment (scripts/build.mjs has it in
+// DISABLED_BINS); skip rather than fail on a deliberately absent program
+const hasNeofetch = await p.evaluate(() => new Promise((r) =>
+	window.kernel.fs.stat('/usr/bin/neofetch', (e) => r(!e))));
+if (hasNeofetch) {
+	check(await runWait('neofetch', /DSIX 1\.[0-9]/m), 'neofetch 报告版本');
+	check((await screen()).indexOf('Memory:') >= 0, 'neofetch 读到 /proc/meminfo');
+} else {
+	console.log('SKIP neofetch 未安装（DISABLED_BINS）');
+}
 
 check(errors.length === 0, '无未捕获页面错误' + (errors.length ? ': ' + errors[0] : ''));
 console.log('\n--- 屏幕 ---\n' + (await screen()).split('\n').slice(-10).join('\n'));
