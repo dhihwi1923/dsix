@@ -223,6 +223,7 @@ help      # 全部命令，按用途分组
 | `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `tetris` `ppt` `worms` `wargames` … | **bsd-games 2.17** 的精简移植（15 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
 | `2048` `cmatrix` | 两个**原版**街机程序编成 wasm：2048.c 1.0.3、cmatrix 2.0（俄罗斯方块在 bsd-games 那组里）。见 [docs/GAMES.md](docs/GAMES.md) |
 | `dsixpm` | 包管理器：`.dpk`（普通 ustar）装到 `/usr/local`，带依赖/冲突/升级/校验。游戏和 bsd-games 自 2.0 起是包，不再预装。见 [docs/PACKAGES.md](docs/PACKAGES.md) |
+| `rogue` | **Rogue 5.4.4**（bsd-games non-free）原版编成 wasm：24×80 地牢、背包、存档、`/var/games/rogue.scores` 排行榜。软件包（`rogue_5.4.4.dpk`）。见 [docs/ROGUE.md](docs/ROGUE.md) |
 | `sysbench` | **sysbench 1.0.20 的 cpu 测试**原样移植成 wasm（`vendor/sysbench/`），单线程；`events per second` 可与原生 sysbench 对比。软件包（`sysbench_1.0.20.dpk`）。见 [docs/BENCH.md](docs/BENCH.md) |
 | `dsixbackup` | 备份/恢复：把可写层（你的文件 + 已装的包）打成普通 ZIP，经文件树 ⭳ 下载到主机，拖回来 `restore`。见 [docs/BACKUP.md](docs/BACKUP.md) |
 

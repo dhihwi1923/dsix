@@ -766,12 +766,18 @@
 		syscallSync(5, DATA, 0, 0, 0, 0, 0);
 		var e = instance.exports;
 		var code = 0;
-		if (typeof e._start === 'function')
-			e._start();
-		else if (typeof e._initialize === 'function')
-			e._initialize();
-		else
-			code = 1;
+		try {
+			if (typeof e._start === 'function')
+				e._start();
+			else if (typeof e._initialize === 'function')
+				e._initialize();
+			else
+				code = 1;
+		} catch (err) {
+			if (typeof console !== 'undefined' && console.error)
+				console.error('[wasm] trap: ' + (err && err.stack ? err.stack : err));
+			throw err;
+		}
 		// wasi-libc's _start may return instead of calling proc_exit, so
 		// the host ends the process itself; otherwise the shell waits
 		// for a child that never exits.

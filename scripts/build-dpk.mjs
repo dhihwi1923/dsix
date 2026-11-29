@@ -36,6 +36,12 @@ export const PACKAGES = [
 		files: ['usr/bin/cmatrix'],
 	},
 	{
+		name: 'rogue',
+		version: '5.4.4',
+		summary: 'Rogue: explore the Dungeons of Doom, 24x80, scores kept',
+		files: ['usr/bin/rogue'],
+	},
+	{
 		name: 'sysbench',
 		version: '1.0.20',
 		summary: 'sysbench cpu test: primes below --cpu-max-prime, events/sec',

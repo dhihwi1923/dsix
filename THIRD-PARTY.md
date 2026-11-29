@@ -34,6 +34,7 @@ DSIX 自己的代码，会**静态链接进每一个 wasm 程序**。因此每�
 | GNU nano | 8.7.1 | GPL-3.0-or-later | `scripts/fetch-nano.mjs`（nano-editor.org） | `vendor/nano/nano-wasi.patch`（一处 gnulib 桩） |
 | cmatrix | 2.0 | GPL-3.0-or-later | `scripts/fetch-games.mjs`（GitHub） | `vendor/games/cmatrix-config.h`（手写 config.h） |
 | 2048.c | 1.0.3 | MIT | `scripts/fetch-games.mjs`（GitHub） | 无 |
+| Rogue | 5.4.4（bsd-games-non-free 2.17） | BSD-3-Clause | `vendor/src/bsdgames-nonfree_2.17.orig.tar.gz` | `vendor/rogue/rogue-dsix.patch`（shell escape 与一处 K&R 参数类型） |
 | bsd-games | 2.17 | BSD-2/3-Clause（见下） | `vendor/src/bsdgames_2.17.orig.tar.gz` | `vendor/games/bsdgames-*.patch`（两处编译性修补） |
 | MicroPython | 1.26 | MIT | `scripts/fetch-micropython.mjs` | 无（改动在 `vendor/micropython/`） |
 | sysbench（cpu 测试） | 1.0.20 | GPL-2.0-**or-later** | `vendor/sysbench/sysbench.c`（单文件移植） | 去掉 Lua/线程/OLTP，只保留 cpu 测试；循环与输出格式逐字对齐。GPLv2+ 可以升到 v3，与本项目同协议 |

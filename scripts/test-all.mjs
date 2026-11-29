@@ -33,6 +33,7 @@ const suites = [
   ['nano',        'GNU nano：curses 渲染/编辑/保存/搜索/中文'],
   ['viewers',     'less / more：翻页、搜索、-N、退出恢复'],
   ['games',       '娱乐程序：2048 / cmatrix（raw 模式、帧计时、退出恢复）'],
+  ['rogue',       'Rogue：地牢绘制、背包、存档/读档、成绩表、干净退出'],
   ['pkg',         '包管理器：.dpk 安装/校验/依赖/冲突/卸载/持久化'],
   ['backup',      '备份/恢复：zip 快照、下载到主机、拖回来还原'],
   ['sysbench',    '跑分：sysbench cpu 测试（包安装、报告格式、分数合理性）'],
@@ -52,7 +53,7 @@ const fast = args.includes('--fast');
 const jobs = jobsValue ? Math.max(1, parseInt(jobsValue, 10) || 1) : 2;
 
 // the suites that catch most regressions, for a quick loop (~4 min)
-const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'vkbd', 'nano', 'viewers', 'bsdgames', 'games', 'pkg', 'backup', 'sysbench', 'toy']);
+const FAST = new Set(['login', 'interactive', 'pipes', 'tools', 'signals', 'newtools', 'micropython', 'vkbd', 'nano', 'viewers', 'bsdgames', 'games', 'rogue', 'pkg', 'backup', 'sysbench', 'toy']);
 
 const selected = suites.filter(([name]) =>
   (only ? name === only : true) && (!fast || FAST.has(name)));

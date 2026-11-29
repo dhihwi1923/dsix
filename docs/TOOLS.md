@@ -65,6 +65,14 @@ dsixpm build DIR -o X.dpk  # 在系统里造包
 在 bsd-games 那组里（`tetris`）。小窗口下前端会自动切紧凑模式，否则 `tetris` 会因为
 终端只有 70×22（它要 40×23）直接退出。细节见 [GAMES.md](GAMES.md)。
 
+## Rogue（软件包）
+
+`rogue`
+
+Rogue 5.4.4（bsd-games non-free 那半）编成 wasm，curses 画地牢。软件包
+`rogue_5.4.4.dpk`；`hjkl` 移动、`i` 背包、`S` 存档、`Q` 退出、`rogue -s` 看排行榜。
+见 [ROGUE.md](ROGUE.md)。
+
 ## 游戏（bsd-games，软件包）
 
 `primes` · `number` · `caesar` · `morse` · `random` · `pig` · `bcd` · `arithmetic`

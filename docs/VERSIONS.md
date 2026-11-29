@@ -34,6 +34,9 @@
   逐文件 sha256，装前校验
 - `test/pkg.mjs`（41 项）；`test/games.mjs`、`test/bsdgames.mjs` 改成先装包再测
 - 上传目标改成 **shell 当前目录**（不再是文件树最后展开的目录）
+- `rogue`：Rogue 5.4.4 编成 wasm 并打包（补丁只有两处：去掉 fork 的 shell escape、
+  修 `plant_gold` 的 K&R 参数类型——后者在 -O2 下会让 clang 编出一个 `unreachable`
+  的 thunk，一进函数就 trap）。见 [ROGUE.md](ROGUE.md)
 - `dsixbackup`：把可写层（文件 + 已装的包）打成普通 ZIP，可经预览栏 ⭳ 下载到主机、
   拖回来恢复；恢复前逐个校验 sha256，校验不过一份都不写。见 [BACKUP.md](BACKUP.md)
 - 细节见 [PACKAGES.md](PACKAGES.md)

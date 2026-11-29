@@ -1,0 +1,33 @@
+--- a/machdep.c
++++ b/machdep.c
+@@ -482,12 +482,11 @@
+ md_shell(shell)
+ 	const char *shell;
+ {
+-	int w;
+-
+-	if (!fork()) {
+-		execl(shell, shell, (char *) 0);
+-	}
+-	wait(&w);
++	/* DSIX: wasm has no fork(2), so the '!' shell escape cannot work. */
++	(void) shell;
++	mvaddstr(0, 0, "No shell available here (wasm cannot fork).");
++	refresh();
++	md_sleep(1);
+ }
+ 
+ #endif
+--- a/object.c
++++ b/object.c
+@@ -216,7 +216,9 @@
+ 
+ void
+ plant_gold(row, col, is_maze)
+-	short row, col;
++	int row, col;	/* rogue.h declares (int, int, boolean); a definition
++			   with short parameters makes clang emit the call as
++			   an invalid bitcast, i.e. an instant trap */
+ 	boolean is_maze;
+ {
+ 	object *obj;

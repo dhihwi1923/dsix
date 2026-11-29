@@ -342,6 +342,16 @@ try {
   log('bsd-games skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
 }
 
+// Rogue 5.4.4 (the non-free half of bsd-games 2.17), built from
+// upstream/rogue -- see scripts/fetch-rogue.mjs and docs/ROGUE.md.
+try {
+  const { buildRogue } = await import('./build-rogue.mjs');
+  const nRogue = buildRogue(path.join(fsRoot, 'usr/bin'), log);
+  if (nRogue) log('rogue');
+} catch (e) {
+  log('rogue skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+}
+
 // sysbench's cpu test (vendor/sysbench): a benchmark needs to be the same
 // program everywhere, so this is the actual sysbench loop, compiled with
 // -O2, and it ships as a package like the games do.
