@@ -2,6 +2,7 @@
 // scripts/build-bsdgames.mjs compiles them; without it this is a no-op.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 import { isKnownNoise } from './noise.mjs';
+import { installPackage } from './pkg-util.mjs';
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
@@ -48,11 +49,9 @@ const fileExists = (p) => page.evaluate((q) => new Promise((r) =>
 
 await wait(/^[$#]\s?$/m, 30000);
 
-if (!(await fileExists('/usr/bin/rain'))) {
-	console.log('SKIP bsd-games 没有装进镜像（先 node scripts/fetch-games.mjs && npm run build）');
-	await browser.close();
-	process.exit(0);
-}
+// bsd-games ships as a package; install it like a user would.
+if (!(await fileExists('/usr/local/bin/rain')))
+	await installPackage(page, 'bsdgames_2.17.dpk');
 
 // ---- the ones that just print ----------------------------------------
 await run('primes 100 130');

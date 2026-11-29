@@ -1,6 +1,8 @@
 # bsd-games：15 个程序和 1 个脚本
 
-> 状态：**能用**。bsd-games 2.17 里挑出不需要数据文件、不需要 `fork(2)` 的
+> 状态：**能用**，但已经是软件包（`dist/pkg/bsdgames_2.17.dpk`，16 个文件 2.1 MB）：
+> 先 `dsixpm install bsdgames_2.17.dpk`，详见 [PACKAGES.md](PACKAGES.md)。
+> bsd-games 2.17 里挑出不需要数据文件、不需要 `fork(2)` 的
 > 那些，直接编成 wasm32-wasip1，链的是和 `nano` 同一份 ncurses。
 
 ![snake](release/bsdgames-snake.png)

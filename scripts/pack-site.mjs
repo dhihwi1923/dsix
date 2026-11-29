@@ -2,7 +2,8 @@
 // Assemble the deployable static site: site/ + site.zip.
 //
 // The page needs five things: index.html, terminal.js, vendor/, one
-// kernel bundle and one packed image (fs.data).  dist/fs/ is the build
+// kernel bundle and one packed image (fs.data), plus pkg/ for the .dpk
+// downloads (a plain static directory, no server logic).  dist/fs/ is the build
 // input for fs.data, not something a visitor ever fetches, so it is
 // left out -- 10 MB that no request touches.
 //
@@ -36,6 +37,8 @@ copy('terminal.js', 'terminal.js');
 if (fs.existsSync(path.join(dist, 'vendor'))) copy('vendor', 'vendor');
 copy('fs/boot/kernel.js', 'fs/boot/kernel.js');
 copy('fs.data', 'fs.data');
+// the package download directory: /pkg/ is a plain static folder
+if (fs.existsSync(path.join(dist, 'pkg'))) copy('pkg', 'pkg');
 
 const HEADERS = `/*
   Cross-Origin-Opener-Policy: same-origin

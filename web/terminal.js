@@ -313,6 +313,11 @@
       else remembered = localStorage.getItem(NEVER_KEY) === '1';
     } catch (e) {}
     const skip = !forced && (params.has('user') || params.get('skip') === '1' || location.hash === '#terminal' || remembered);
+    // the sandbox build ships no /pkg/ directory: don't offer a dead link
+    if (!caps.sab) {
+      const pkgLine = document.getElementById('pkg-line');
+      if (pkgLine) pkgLine.style.display = 'none';
+    }
     const capsLine = document.getElementById('landing-caps');
     if (capsLine) {
       if (!caps.sab) {
@@ -679,11 +684,25 @@
     return dir + '/' + name;
   }
 
+  // where an upload should land: the directory the current shell is in,
+  // so dragging a file into the terminal does the obvious thing.  Falls
+  // back to the tree's last expanded directory, then /.
+  function uploadTargetDir(explicit) {
+    if (explicit) return explicit;
+    try {
+      const con = kernel && kernel.consoles && kernel.consoles[activeConsole];
+      const pid = con && con.shellPid;
+      const task = pid && kernel.tasks && kernel.tasks[pid];
+      if (task && task.cwd) return task.cwd;
+    } catch (e) {}
+    return lastTargetDir || '/';
+  }
+
   function uploadFiles(list, dir) {
     const files = Array.prototype.slice.call(list || []);
     if (!files.length) return;
     if (!kernel) { toast('文件系统还没就绪', true); return; }
-    const target = dir || lastTargetDir || '/';
+    const target = uploadTargetDir(dir);
     let pending = files.length, ok = 0, failed = 0;
 
     const finishOne = function (good, name, err) {
@@ -724,7 +743,7 @@
       input.click();
     });
     input.addEventListener('change', function () {
-      uploadFiles(input.value ? input.files : null, lastTargetDir);
+      uploadFiles(input.value ? input.files : null, null);
       input.value = '';
     });
 
@@ -752,7 +771,7 @@
       e.stopPropagation();
       termEl.classList.remove('dragover');
       const dt = e.dataTransfer;
-      if (dt && dt.files && dt.files.length) uploadFiles(dt.files, lastTargetDir);
+      if (dt && dt.files && dt.files.length) uploadFiles(dt.files, null);
     });
   }
 

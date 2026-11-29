@@ -88,9 +88,12 @@ KeyboardInterrupt:
 ### 提交给平台
 
 ```bash
-npm run build          # 构建 + 打包 dist/fs.data
+npm run build          # 构建 + 打包 dist/fs.data + 生成 dist/pkg/*.dpk
 npm run pack:toy       # 生成 dist-toy/ 和 toy.zip
 ```
+
+`dist/pkg/` 是软件包下载目录：游戏与 bsd-games 不再编进镜像，而是打成 `.dpk`，
+在系统里 `dsixpm install` 装上。格式与用法见 [docs/PACKAGES.md](docs/PACKAGES.md)。
 
 `pack-toy` 会检查平台的硬性规则：
 
@@ -219,6 +222,7 @@ help      # 全部命令，按用途分组
 | `touch` `which` `tac` `base64` `ascii` | 常规工具 |
 | `primes` `caesar` `morse` `pig` `pom` `rain` `snake` `gomoku` `tetris` `ppt` `worms` `wargames` … | **bsd-games 2.17** 的精简移植（15 个游戏 + 1 个脚本）：全部编成 wasm，细节见 [docs/BSDGAMES.md](docs/BSDGAMES.md) |
 | `2048` `cmatrix` | 两个**原版**街机程序编成 wasm：2048.c 1.0.3、cmatrix 2.0（俄罗斯方块在 bsd-games 那组里）。见 [docs/GAMES.md](docs/GAMES.md) |
+| `dsixpm` | 包管理器：`.dpk`（普通 ustar）装到 `/usr/local`，带依赖/冲突/升级/校验。游戏和 bsd-games 自 2.0 起是包，不再预装。见 [docs/PACKAGES.md](docs/PACKAGES.md) |
 
 编辑器用法：
 

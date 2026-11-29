@@ -47,7 +47,7 @@ async function dropOn(selector, name, text) {
 
 // drop on the terminal -> the directory the tree expanded last
 await dropOn('#term', 'up.txt', 'hello upload\n');
-check((await toast()).includes('已上传') && (await toast()).includes('/home/browsix'), '终端拖拽落到最后展开的目录');
+check((await toast()).includes('已上传') && (await toast()).includes('/home/browsix'), '终端拖拽落在 shell 当前目录');
 check(await run('cat /home/browsix/up.txt'), '文件可读');
 check(/hello upload/.test(await screen()), '内容正确');
 check(!/已上传/.test(await screen()), '终端没有回显上传信息');
@@ -65,6 +65,14 @@ await page.evaluate(() => {
 await page.waitForTimeout(800);
 check(await run('wc -c /home/browsix/bin.dat'), '二进制文件按字节写入');
 check(/^\s*5$/m.test(await screen()), '大小是 5 字节');
+
+// the target follows the shell: cd somewhere, drop, it lands there
+await run('cd /tmp');
+await dropOn('#term', 'cwd.txt', 'in tmp\n');
+check((await toast()).includes('/tmp'), '上传目标跟着 shell 的 cwd 走');
+check(await run('cat /tmp/cwd.txt'), '切到 /tmp 后拖进去的文件在 /tmp');
+check(/in tmp/.test(await screen()), '内容正确');
+await run('cd /home/browsix');
 
 await run('echo still-alive');
 check(/still-alive/.test(await screen()), '上传后 shell 正常');

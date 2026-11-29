@@ -1,6 +1,8 @@
 # 两个街机程序：2048 / cmatrix
 
-> 状态：**能玩**。两个都是原版程序编成 wasm32-wasip1，和 `nano` 共用同一份 ncurses
+> 状态：**能玩**，但**不再是 base 镜像的一部分**：它们被打成 `dist/pkg/2048_1.0.3.dpk`
+> 和 `cmatrix_2.0.dpk`，用 `dsixpm install` 装（见 [PACKAGES.md](PACKAGES.md)）。
+> 两个都是原版程序编成 wasm32-wasip1，和 `nano` 共用同一份 ncurses
 > 与同一套终端垫片。俄罗斯方块统一放在 bsd-games 那组里（`tetris`，见
 > [BSDGAMES.md](BSDGAMES.md)）——`ttytris` 和 `tt` 已经删掉了。
 

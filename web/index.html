@@ -266,7 +266,7 @@
        内核、shell、编辑器、工具链都在浏览器里，每个进程是一个 Web Worker。</p>
     <ul>
       <li><b>1 秒</b> 开机，没有系统镜像</li>
-      <li><b>14 MB</b> 整个系统</li>
+      <li><b>12 MB</b> 基础系统，程序按需装</li>
       <li><b>真</b> 管道 / 重定向 / 作业控制</li>
       <li><b>能跑</b> 你自己编译的 C 程序</li>
     </ul>
@@ -274,6 +274,8 @@
     <p><label class="never"><input type="checkbox" id="landing-never"> 下次不显示</label></p>
     <p class="hint">输入 <code>help</code> 看命令，<code>tour</code> 自动演示，<code>caps</code> 看运行环境<br>
        想再看到这一页：地址后面加 <code>?landing=1</code></p>
+    <p class="hint" id="pkg-line">软件包（游戏等）：<a href="pkg/index.html">下载 .dpk</a> →
+       拖进终端 → <code>dsixpm install</code></p>
     <p class="hint">源码（GPL-3.0-or-later）：<a href="https://github.com/dhihwi1923/dsix"
         target="_blank" rel="noopener">github.com/dhihwi1923/dsix</a> ·
        <a href="https://github.com/dhihwi1923/dsix/blob/master/THIRD-PARTY.md"

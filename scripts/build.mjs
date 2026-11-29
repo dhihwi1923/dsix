@@ -214,6 +214,7 @@ fs.writeFileSync(path.join(fsRoot, 'etc/motd'),
   '欢迎来到DSIX（1.1 Armor）！\n' +
   '该项目基于Browsix，让一个完整的posix兼容环境运行在浏览器中！\n' +
   '悲伤的是，Toy并不支持CORS，因此暂时不能运行编译为wasm的程序。\n' +
+  '游戏与 bsd-games 是可安装的软件包：从站点 /pkg/ 下载 .dpk，拖进终端后 dsixpm install。\n' +
   '想要体验完整系统者，我会尽快部署。\n' +
   'Bug报告与详细说明：github.com/dhihwi1923/browsix-reborn\n' +
   '全程使用Deepseek V4.1 Flash开发。\n' +
@@ -339,6 +340,17 @@ try {
   if (nBsd) log(nBsd + ' bsd-games');
 } catch (e) {
   log('bsd-games skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
+}
+
+// The games are built into the image above, then packed into .dpk files
+// and taken back out of it: they are the first real users of dsixpm.
+// dist/pkg/ is a plain download directory -- no server, no index service.
+try {
+  const { buildPackages } = await import('./build-dpk.mjs');
+  const built = buildPackages(fsRoot, path.join(dist, 'pkg'), log, { version: RELEASE });
+  log(built.length + ' packages in dist/pkg');
+} catch (e) {
+  log('packages skipped: ' + (e && e.message ? e.message.split('\n')[0] : e));
 }
 
 // pack the image for the front-end: one .data file, no extensionless

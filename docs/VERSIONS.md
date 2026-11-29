@@ -12,15 +12,32 @@
 | 版本 | 代号 | 状态 |
 |---|---|---|
 | 1.0 | **Amethyst** | 已发布 |
-| 1.1 | **Armor** | 当前 |
+| 1.1 | **Armor** | 已发布（tag `v1.1`） |
 | 1.2 | Acacia | 计划 |
 | 1.3 | Armadillo | 计划 |
 | 1.4 | Arrow | 计划 |
+| 2.0 | （待定） | 开发中 |
 
 用户说"发布"时，按上表依次推进：改 `RELEASE` 为 `1.1-armor-<hash>`，同时更新登录横幅 /
 落地页 / `docs/VERSIONS.md` 的状态列，跑全量测试后重新打包 `dist-toy`。
 
 > 注意：代号只进版本字符串和登录横幅，**不要**改落地页主标题（主标题永远是 `DSIX`）。
+
+## 2.0 的开发情况（未发布）
+
+2.0 的第一件事是**包管理器**：`dsixpm` + `.dpk` 格式，同时把游戏从 base 镜像里搬出去。
+
+- `src/bin/dsixpm.js`：install / remove / list / info / files / owner / verify / build
+- `scripts/build-dpk.mjs`：构建时把 2048、cmatrix、bsdgames 打成 `dist/pkg/*.dpk`，
+  并从 `dist/fs` 里删掉这些文件（base 15.1 MB → 12.6 MB）
+- 包格式是**普通 ustar 归档**：`manifest.json` + `payload/`（相对 `/usr/local`），
+  逐文件 sha256，装前校验
+- `test/pkg.mjs`（41 项）；`test/games.mjs`、`test/bsdgames.mjs` 改成先装包再测
+- 上传目标改成 **shell 当前目录**（不再是文件树最后展开的目录）
+- 细节见 [PACKAGES.md](PACKAGES.md)
+
+还没有远程仓库：包从站点 `/pkg/` 下载后手动拖进来。`dist/pkg/index.json` 已经按未来
+仓库的格式生成，加下载器时格式和安装逻辑都不用动。
 
 ## 1.1 「Armor」的改动摘要
 

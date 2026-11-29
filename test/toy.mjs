@@ -84,6 +84,15 @@ check(/DSIX kernel .* booting/.test(serialText), '串口按钮显示内核日志
 await p.click('#btn-serial');
 await p.waitForTimeout(500);
 
+// the package manager itself is a JS tool: it runs in the sandbox too,
+// and the package download link must be hidden where /pkg/ does not exist
+await p.keyboard.type('dsixpm list', { delay: 10 }); await p.keyboard.press('Enter');
+check(await wait(/no packages installed/, 8000), '沙箱里 dsixpm 可用');
+check(await p.evaluate(() => {
+  const el = document.getElementById('pkg-line');
+  return !el || getComputedStyle(el).display === 'none';
+}), '沙箱里隐藏软件包下载链接');
+
 await p.keyboard.type('hello-w', { delay: 10 }); await p.keyboard.press('Enter');
 await p.waitForTimeout(2500);
 check(/SharedArrayBuffer/.test(await screen()) || !/Hangup/.test(await screen()),

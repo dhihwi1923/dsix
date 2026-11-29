@@ -1,6 +1,22 @@
 # 命令清单
 
-由构建产物生成：`dist/fs/usr/bin`。共 152 个文件（含同一工具的 C/JS/wasm 变体）。
+由构建产物生成：`dist/fs/usr/bin`。共 166 个文件（含同一工具的 C/JS/wasm 变体）。
+游戏和 bsd-games 不在其中——它们是软件包，见 [PACKAGES.md](PACKAGES.md)。
+
+## 包管理
+
+`dsixpm`
+
+```
+dsixpm install FILE.dpk…   # 装（--dry-run / --upgrade / --force）
+dsixpm remove NAME…        # 卸（被依赖就拒绝）
+dsixpm list / info / files / owner / verify
+dsixpm build DIR -o X.dpk  # 在系统里造包
+```
+
+包是普通 ustar 归档（`manifest.json` + `payload/`），装到 `/usr/local`，记录在
+`/var/lib/dsixpm/installed.json`，随 IndexedDB 持久化。格式、依赖规则与限制见
+[PACKAGES.md](PACKAGES.md)。
 
 ## 编辑器
 
@@ -10,20 +26,22 @@
 `^O` 保存、`^X` 退出、`^K`/`^U` 剪切粘贴、`^W` 搜索、`^G` 帮助、多缓冲区、UTF-8。
 细节与限制见 [NANO.md](NANO.md)。
 
-## 游戏
+## 游戏（软件包）
 
 `2048` · `cmatrix`
 
-两个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses。俄罗斯方块
+两个都是原版程序编成 wasm（`scripts/build-games.mjs`），链同一份 ncurses；从 2.0 起
+它们不在 base 镜像里，先 `dsixpm install 2048_1.0.3.dpk`。俄罗斯方块
 在 bsd-games 那组里（`tetris`）。小窗口下前端会自动切紧凑模式，否则 `tetris` 会因为
 终端只有 70×22（它要 40×23）直接退出。细节见 [GAMES.md](GAMES.md)。
 
-## 游戏（bsd-games）
+## 游戏（bsd-games，软件包）
 
 `primes` · `number` · `caesar` · `morse` · `random` · `pig` · `bcd` · `arithmetic`
 · `pom` · `rain` · `snake` · `gomoku` · `tetris` · `ppt` · `worms` · `wargames`
 
-bsd-games 2.17 的精简移植，见 [BSDGAMES.md](BSDGAMES.md)。
+bsd-games 2.17 的精简移植，同样从 2.0 起是软件包（`bsdgames_2.17.dpk`），
+见 [BSDGAMES.md](BSDGAMES.md) 和 [PACKAGES.md](PACKAGES.md)。
 
 ## 文本
 

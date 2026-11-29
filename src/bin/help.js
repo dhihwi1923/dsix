@@ -66,7 +66,15 @@ var SECTIONS = [
 		['caps', 'what this page can and cannot do'],
 		['fork-demo', 'fork() emulation demo (needs BROWSIX_FORK=1)'],
 	]],
+	['packages', [
+		['dsixpm install FILE.dpk', 'install a .dpk: plain ustar, unpacks into /usr/local'],
+		['dsixpm list / files / info', 'what is installed, what it owns, what it needs'],
+		['dsixpm remove NAME', 'uninstall (refuses to break a dependency)'],
+		['dsixpm verify / owner PATH', 're-check files, or find who owns one'],
+		['dsixpm build DIR -o X.dpk', 'build a package from a tree with DSIX-PKG.json'],
+	]],
 	['games', [
+		['(not installed by default)', 'dsixpm install bsdgames_2.17.dpk / 2048 / cmatrix'],
 		['tetris [-l N]', 'Tetris (bsd-games): j/k/l, space drops, q quits'],
 		['2048 [SCHEME]', '2048: arrows or wasd, q then y to quit'],
 		['cmatrix [-abrv]', 'the matrix rain: q or ^C to quit'],
@@ -74,7 +82,6 @@ var SECTIONS = [
 		['caesar N, morse, pig', 'ROT-N, Morse code, pig latin (all read stdin)'],
 		['pom', 'moon phase for now'],
 		['rain, snake, gomoku', 'curses: rain, snake (x quits), gomoku (h8 to move)'],
-		['tetris', 'j/l move, k rotate, space drop, p pause, q quit'],
 		['wargames', 'the 1983 film, as a shell script'],
 	]],
 	['programming', [

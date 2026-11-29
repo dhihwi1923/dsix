@@ -4,6 +4,7 @@
 // return to the shell.
 import { chromium } from '/home/server/.npm-global/lib/node_modules/playwright/index.mjs';
 import { isKnownNoise } from './noise.mjs';
+import { installPackage } from './pkg-util.mjs';
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
@@ -53,15 +54,11 @@ const fileExists = (p) => page.evaluate((q) => new Promise((r) =>
 
 await wait(/^[$#]\s?$/m, 30000);
 
-// The games are built but not installed by default (scripts/build.mjs has
-// INSTALL_GAMES = false): nothing that reads the tty through ncurses with
-// a timeout responded to a real keyboard, while 2048 -- a plain blocking
-// read -- did.  Until that is understood the suite skips instead of
-// failing; `node scripts/build-games.mjs` installs them for a run.
-if (!(await fileExists('/usr/bin/2048'))) {
-	console.log('SKIP 游戏没有装进镜像（INSTALL_GAMES = false）');
-	await browser.close();
-	process.exit(0);
+// Both programs are packages now (scripts/build-dpk.mjs), so a clean
+// image does not have them: install them the way a user would.
+if (!(await fileExists('/usr/local/bin/2048'))) {
+	await installPackage(page, '2048_1.0.3.dpk');
+	await installPackage(page, 'cmatrix_2.0.dpk');
 }
 
 // ---- 2048 ------------------------------------------------------------
