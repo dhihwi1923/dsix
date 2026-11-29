@@ -89,7 +89,7 @@ function render() {
 	out += prin('Host', 'wasm32 · Web Worker per process');
 	out += prin('Kernel', version + ' (wasm/js)');
 	out += prin('Uptime', clock(up));
-	out += prin('Packages', (files.packages || 0) + ' (commands in /usr/bin)');
+	out += prin('Commands', (files.packages || 0) + ' in /usr/bin');
 	out += prin('Shell', (env.SHELL || '/bin/sh') + ' (dash)');
 	out += prin('Python', 'MicroPython 1.26.1 (wasm32)');
 	out += prin('Editor', 'GNU nano 8.7.1 (ncurses 6.4)');

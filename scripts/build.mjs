@@ -153,9 +153,9 @@ for (const f of fs.readdirSync(binDir)) {
 log(nBins + ' utilities');
 
 // our own programs (plain JS, run on browser-node like the rest)
-// Temporarily not installed: the source stays in the tree, but the
-// program does not go into the image.
-const DISABLED_BINS = new Set(['neofetch']);
+// Nothing is disabled right now; the switch stays so a program can be
+// pulled from the image without deleting its source.
+const DISABLED_BINS = new Set();
 let nExtra = 0;
 const srcBin = path.join(root, 'src/bin');
 if (fs.existsSync(srcBin)) {
